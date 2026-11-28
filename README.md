@@ -43,6 +43,7 @@ Open [http://localhost:3000](http://localhost:3000). Without Supabase keys in `.
    - Go to **Authentication → Users → Add user → Create new user** (enter your owner email + password and confirm user).
    - The trigger `on_auth_user_created_claim_owner` automatically inserts this first user into `public.owner_config`. All RLS policies verify `auth.uid()` matches `owner_config`.
    - Disable public signups under **Authentication → Providers → Email** (or **User Signups** toggle) so no other accounts can be created.
+   - **Google (Chrome) sign-in, optional**: in Google Cloud Console create an OAuth client (type Web) with the redirect URI `https://<your-project>.supabase.co/auth/v1/callback`. In Supabase go to **Authentication → Providers → Google**, paste the client ID and secret, and enable it. Under **Authentication → URL Configuration** add your site URL and `https://<your-domain>/auth/callback` as redirect URLs. The login page then shows **Continue with Google**. The first account to sign in becomes the owner (the trigger above), so sign in once with the owner Google account before sharing the URL. Anyone else who signs in is not in `owner_config` and sees no data.
 4. *(Optional, avoids Supabase free-tier pausing)* Enable `pg_cron` in **Database → Extensions** and run:
    ```sql
    SELECT cron.schedule('ridecare-keepalive', '0 */12 * * *', $$SELECT 1;$$);

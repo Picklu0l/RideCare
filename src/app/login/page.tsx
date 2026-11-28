@@ -1,21 +1,24 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { Suspense, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Bike, Lock, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 
-export default function LoginPage() {
+function LoginForm() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const supabaseReady = isSupabaseConfigured();
+  const nextPath = searchParams.get("next") || "/";
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(searchParams.get("error"));
+  const [googleLoading, setGoogleLoading] = useState(false);
   const [loading, setLoading] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -44,6 +47,22 @@ export default function LoginPage() {
     }
   };
 
+  const handleGoogle = async () => {
+    setError(null);
+    setGoogleLoading(true);
+    const supabase = createSupabaseBrowserClient();
+    const { error: oauthErr } = await supabase.auth.signInWithOAuth({
+      provider: "google",
+      options: {
+        redirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(nextPath)}`,
+      },
+    });
+    if (oauthErr) {
+      setError(oauthErr.message);
+      setGoogleLoading(false);
+    }
+  };
+
   return (
     <div className="relative flex min-h-dvh items-center justify-center overflow-hidden bg-paper px-4 py-10">
       <div className="pointer-events-none absolute -left-24 -top-24 h-80 w-80 rounded-full bg-brand/15 blur-3xl" />
@@ -64,6 +83,30 @@ export default function LoginPage() {
 
         <div className="mt-7">
           {!supabaseReady ? (
+            <div className="space-y-4">
+              <button
+                type="button"
+                onClick={() => setError("Google sign-in turns on once Supabase and the Google provider are configured (see README). You are in demo mode, so use Open dashboard.")}
+                                className="flex h-12 w-full cursor-pointer items-center justify-center gap-3 rounded-xl border border-line-strong bg-surface text-sm font-bold text-ink shadow-soft transition-colors hover:bg-surface-2 disabled:opacity-60"
+              >
+                <svg viewBox="0 0 24 24" className="h-[18px] w-[18px]" aria-hidden="true">
+                  <path fill="#4285F4" d="M23.5 12.27c0-.85-.08-1.67-.22-2.45H12v4.64h6.45a5.52 5.52 0 0 1-2.39 3.62v3h3.87c2.27-2.09 3.57-5.17 3.57-8.81Z" />
+                  <path fill="#34A853" d="M12 24c3.24 0 5.95-1.07 7.93-2.92l-3.87-3c-1.07.72-2.45 1.15-4.06 1.15-3.12 0-5.77-2.11-6.71-4.94H1.29v3.1A12 12 0 0 0 12 24Z" />
+                  <path fill="#FBBC05" d="M5.29 14.29a7.2 7.2 0 0 1 0-4.58v-3.1H1.29a12 12 0 0 0 0 10.78l4-3.1Z" />
+                  <path fill="#EA4335" d="M12 4.77c1.76 0 3.34.61 4.59 1.8l3.43-3.43C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.29 6.61l4 3.1C6.23 6.88 8.88 4.77 12 4.77Z" />
+                </svg>
+                Continue with Google
+              </button>
+              <div className="flex items-center gap-3 text-[11px] font-bold uppercase tracking-[0.14em] text-faint">
+                <span className="h-px flex-1 bg-line" />
+                or
+                <span className="h-px flex-1 bg-line" />
+              </div>
+              {error && (
+                <div className="rounded-xl bg-brand-soft px-4 py-3 text-[13px] font-semibold text-brand">
+                  {error}
+                </div>
+              )}
             <div className="space-y-3 rounded-2xl bg-accent-soft p-5 text-[13px] leading-relaxed text-accent-ink">
               <div className="flex items-center gap-2 font-bold">
                 <ShieldCheck className="h-4 w-4" />
@@ -76,8 +119,28 @@ export default function LoginPage() {
                 <Link href="/">Open dashboard</Link>
               </Button>
             </div>
+            </div>
           ) : (
             <form onSubmit={handleSubmit} className="space-y-4">
+              <button
+                type="button"
+                onClick={handleGoogle}
+                disabled={googleLoading}
+                className="flex h-12 w-full cursor-pointer items-center justify-center gap-3 rounded-xl border border-line-strong bg-surface text-sm font-bold text-ink shadow-soft transition-colors hover:bg-surface-2 disabled:opacity-60"
+              >
+                <svg viewBox="0 0 24 24" className="h-[18px] w-[18px]" aria-hidden="true">
+                  <path fill="#4285F4" d="M23.5 12.27c0-.85-.08-1.67-.22-2.45H12v4.64h6.45a5.52 5.52 0 0 1-2.39 3.62v3h3.87c2.27-2.09 3.57-5.17 3.57-8.81Z" />
+                  <path fill="#34A853" d="M12 24c3.24 0 5.95-1.07 7.93-2.92l-3.87-3c-1.07.72-2.45 1.15-4.06 1.15-3.12 0-5.77-2.11-6.71-4.94H1.29v3.1A12 12 0 0 0 12 24Z" />
+                  <path fill="#FBBC05" d="M5.29 14.29a7.2 7.2 0 0 1 0-4.58v-3.1H1.29a12 12 0 0 0 0 10.78l4-3.1Z" />
+                  <path fill="#EA4335" d="M12 4.77c1.76 0 3.34.61 4.59 1.8l3.43-3.43C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.29 6.61l4 3.1C6.23 6.88 8.88 4.77 12 4.77Z" />
+                </svg>
+                {googleLoading ? "Opening Google…" : "Continue with Google"}
+              </button>
+              <div className="flex items-center gap-3 text-[11px] font-bold uppercase tracking-[0.14em] text-faint">
+                <span className="h-px flex-1 bg-line" />
+                or
+                <span className="h-px flex-1 bg-line" />
+              </div>
               {error && (
                 <div className="rounded-xl bg-rose-50 px-4 py-3 text-[13px] font-semibold text-rose-700">
                   {error}
@@ -116,5 +179,13 @@ export default function LoginPage() {
         </div>
       </div>
     </div>
+  );
+}
+
+export default function LoginPage() {
+  return (
+    <Suspense fallback={<div className="min-h-dvh bg-paper" />}>
+      <LoginForm />
+    </Suspense>
   );
 }
