@@ -175,7 +175,7 @@ export default function CustomersPage() {
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search name, phone, reg no (WB...), chassis no, or model..."
+            placeholder="Search name, phone, reg or chassis"
             className="pl-9"
           />
         </div>

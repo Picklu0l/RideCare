@@ -247,7 +247,7 @@ export default function CustomerDetailPage() {
             <CardTitle>Profile &amp; Contact</CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-sm">
+            <div className="grid grid-cols-1 xl:grid-cols-3 gap-3 text-sm">
               <div className="rounded-lg bg-slate-50 border border-slate-200/80 p-3">
                 <div className="text-[11px] font-semibold uppercase text-slate-400 mb-1">
                   Phone
@@ -457,7 +457,7 @@ export default function CustomerDetailPage() {
                 </CardHeader>
 
                 <CardContent className="p-4">
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                  <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
                     {svcList.map((svc) => {
                       const st = computeServiceState(svc, today);
                       const isCompleted =
