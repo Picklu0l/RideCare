@@ -4,7 +4,6 @@ import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Bike, Lock, ShieldCheck } from "lucide-react";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
@@ -46,40 +45,46 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="min-h-dvh flex items-center justify-center bg-slate-50 px-4 py-10">
-      <Card className="w-full max-w-md shadow-sm">
-        <CardHeader className="text-center items-center pb-4">
-          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-teal-700 text-white shadow-xs mb-2">
-            <Bike className="h-6 w-6" />
+    <div className="relative flex min-h-dvh items-center justify-center overflow-hidden bg-paper px-4 py-10">
+      <div className="pointer-events-none absolute -left-24 -top-24 h-80 w-80 rounded-full bg-brand/15 blur-3xl" />
+      <div className="pointer-events-none absolute -bottom-24 -right-16 h-80 w-80 rounded-full bg-accent/25 blur-3xl" />
+
+      <div className="relative w-full max-w-md rounded-3xl border border-line bg-surface p-7 shadow-lift sm:p-9">
+        <div className="flex flex-col items-center text-center">
+          <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-side text-accent shadow-soft">
+            <Bike className="h-7 w-7" strokeWidth={2.1} />
           </div>
-          <CardTitle className="text-xl font-bold">RideCare Owner Sign In</CardTitle>
-          <CardDescription>
-            Single-owner dashboard for scooty deliveries, services &amp; EMIs
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
+          <h1 className="mt-5 font-display text-[1.75rem] font-semibold tracking-tight">
+            RideCare
+          </h1>
+          <p className="mt-1.5 max-w-xs text-sm text-muted">
+            Owner sign in. Deliveries, free services and EMI reminders in one place.
+          </p>
+        </div>
+
+        <div className="mt-7">
           {!supabaseReady ? (
-            <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900 space-y-2">
-              <div className="font-semibold flex items-center gap-1.5">
-                <ShieldCheck className="h-4 w-4 text-amber-700" />
-                Local Seed / Demo Mode Active
+            <div className="space-y-3 rounded-2xl bg-accent-soft p-5 text-[13px] leading-relaxed text-accent-ink">
+              <div className="flex items-center gap-2 font-bold">
+                <ShieldCheck className="h-4 w-4" />
+                Demo mode
               </div>
               <p>
-                Supabase environment variables are not configured yet. You can enter the dashboard directly with sample seed data.
+                Supabase is not configured, so the app runs on sample data stored on this machine.
               </p>
-              <Button asChild className="w-full mt-2">
-                <Link href="/">Open RideCare Dashboard</Link>
+              <Button asChild className="w-full">
+                <Link href="/">Open dashboard</Link>
               </Button>
             </div>
           ) : (
-            <form onSubmit={handleSubmit} className="space-y-3.5">
+            <form onSubmit={handleSubmit} className="space-y-4">
               {error && (
-                <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800">
+                <div className="rounded-xl bg-rose-50 px-4 py-3 text-[13px] font-semibold text-rose-700">
                   {error}
                 </div>
               )}
               <div>
-                <Label htmlFor="login-email">Owner Email</Label>
+                <Label htmlFor="login-email">Owner email</Label>
                 <Input
                   id="login-email"
                   type="email"
@@ -104,12 +109,12 @@ export default function LoginPage() {
               </div>
               <Button type="submit" className="w-full" disabled={loading}>
                 <Lock className="h-4 w-4" />
-                {loading ? "Signing in..." : "Sign In"}
+                {loading ? "Signing in…" : "Sign in"}
               </Button>
             </form>
           )}
-        </CardContent>
-      </Card>
+        </div>
+      </div>
     </div>
   );
 }

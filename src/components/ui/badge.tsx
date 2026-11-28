@@ -3,18 +3,19 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/lib/utils";
 
 const badgeVariants = cva(
-  "inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium whitespace-nowrap",
+  "inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold leading-none whitespace-nowrap ring-1 ring-inset",
   {
     variants: {
       variant: {
-        default: "bg-slate-100 text-slate-700",
-        teal: "bg-teal-50 text-teal-800 border border-teal-200/80",
-        emerald: "bg-emerald-50 text-emerald-800 border border-emerald-200/80",
-        amber: "bg-amber-50 text-amber-800 border border-amber-200/80",
-        rose: "bg-rose-50 text-rose-800 border border-rose-200/80",
-        indigo: "bg-indigo-50 text-indigo-800 border border-indigo-200/80",
-        slate: "bg-slate-100 text-slate-700 border border-slate-200",
-        outline: "border border-slate-200 text-slate-700 bg-white",
+        default: "bg-ink/5 text-ink-2 ring-ink/10",
+        indigo: "bg-brand-soft text-brand ring-brand/15",
+        emerald: "bg-emerald-50 text-emerald-800 ring-emerald-600/15",
+        amber: "bg-amber-50 text-amber-800 ring-amber-600/20",
+        rose: "bg-rose-50 text-rose-700 ring-rose-600/15",
+        sky: "bg-sky-50 text-sky-800 ring-sky-600/15",
+        violet: "bg-violet-50 text-violet-800 ring-violet-600/15",
+        slate: "bg-ink/5 text-muted ring-ink/10",
+        outline: "bg-surface text-ink-2 ring-line-strong",
       },
     },
     defaultVariants: {
@@ -22,6 +23,8 @@ const badgeVariants = cva(
     },
   }
 );
+
+export type BadgeVariant = NonNullable<VariantProps<typeof badgeVariants>["variant"]>;
 
 export interface BadgeProps
   extends React.HTMLAttributes<HTMLSpanElement>,

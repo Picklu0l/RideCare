@@ -28,19 +28,24 @@ interface BeforeInstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
 }
 
+function BrandMark({ size = "md" }: { size?: "sm" | "md" }) {
+  return (
+    <div
+      className={cn(
+        "flex shrink-0 items-center justify-center rounded-xl bg-accent text-side shadow-[0_6px_16px_-6px_rgb(233_162_59/0.7)]",
+        size === "md" ? "h-10 w-10" : "h-9 w-9"
+      )}
+    >
+      <Bike className={size === "md" ? "h-5 w-5" : "h-[18px] w-[18px]"} strokeWidth={2.2} />
+    </div>
+  );
+}
+
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  const {
-    db,
-    today,
-    syncing,
-    mode,
-    toasts,
-    dismissToast,
-    openAddDeliveryForCustomer,
-    refresh,
-  } = useRideCare();
+  const { db, today, syncing, mode, toasts, dismissToast, openAddDelivery, refresh } =
+    useRideCare();
 
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
 
@@ -57,8 +62,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, []);
 
   const pendingMessagesCount = useMemo(
-    () =>
-      db.reminders.filter((r) => r.status === "pending" && r.due_date <= today).length,
+    () => db.reminders.filter((r) => r.status === "pending" && r.due_date <= today).length,
     [db.reminders, today]
   );
 
@@ -104,34 +108,34 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <div className="min-h-dvh flex flex-col md:flex-row bg-slate-50 text-slate-900">
-      {/* Desktop / Tablet Sidebar */}
-      <aside className="hidden md:flex md:w-52 lg:w-60 md:flex-col md:fixed md:inset-y-0 border-r border-slate-200 bg-white z-30">
-        <div className="flex items-center gap-2.5 px-4 lg:px-5 h-16 border-b border-slate-100">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-teal-700 text-white shadow-xs">
-            <Bike className="h-5 w-5" />
-          </div>
-          <div className="min-w-0">
-            <div className="text-sm font-bold tracking-tight text-slate-900 truncate">
+    <div className="flex min-h-dvh flex-col bg-paper text-ink md:flex-row">
+      {/* Sidebar: icon rail on tablet, full on laptop */}
+      <aside className="fixed inset-y-0 z-30 hidden flex-col bg-side text-[#c3c2da] md:flex md:w-[76px] lg:w-64">
+        <div className="flex h-[72px] items-center gap-3 px-[18px] lg:px-6">
+          <BrandMark />
+          <div className="hidden min-w-0 lg:block">
+            <div className="font-display text-[1.15rem] font-semibold leading-none tracking-tight text-white">
               RideCare
             </div>
-            <div className="text-[11px] text-slate-500 truncate">
-              {db.settings.business_name || "Scooty Care"}
+            <div className="mt-1 truncate text-[11px] text-[#8f8eae]">
+              {db.settings.business_name || "Scooty care"}
             </div>
           </div>
         </div>
 
-        <div className="p-3 lg:p-4">
+        <div className="px-3.5 pb-4 pt-2 lg:px-5">
           <Button
-            className="w-full justify-center"
-            onClick={() => openAddDeliveryForCustomer()}
+            variant="accent"
+            className="h-11 w-full px-0 lg:px-4"
+            onClick={() => openAddDelivery()}
+            aria-label="Add delivery"
           >
-            <Plus className="h-4 w-4" />
-            Add Delivery
+            <Plus className="h-4 w-4" strokeWidth={2.6} />
+            <span className="hidden lg:inline">Add Delivery</span>
           </Button>
         </div>
 
-        <nav className="flex-1 px-2.5 lg:px-3 space-y-1">
+        <nav className="flex-1 space-y-1 px-3.5 lg:px-5">
           {navItems.map((item) => {
             const active = item.match(pathname);
             const Icon = item.icon;
@@ -139,24 +143,33 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <Link
                 key={item.href}
                 href={item.href}
+                title={item.label}
                 className={cn(
-                  "flex items-center justify-between rounded-lg px-3 py-2.5 text-sm font-medium transition-colors",
+                  "group relative flex h-11 items-center justify-center rounded-xl text-sm font-semibold transition-colors lg:justify-between lg:px-3.5",
                   active
-                    ? "bg-teal-50 text-teal-800"
-                    : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                    ? "bg-white/[0.09] text-white"
+                    : "text-[#a3a2c0] hover:bg-white/[0.05] hover:text-white"
                 )}
               >
-                <span className="flex items-center gap-2.5">
-                  <Icon
-                    className={cn(
-                      "h-4 w-4 shrink-0",
-                      active ? "text-teal-700" : "text-slate-400"
+                {active && (
+                  <span className="absolute -left-3.5 top-2.5 h-6 w-1 rounded-r-full bg-accent lg:-left-5" />
+                )}
+                <span className="flex items-center gap-3">
+                  <span className="relative">
+                    <Icon
+                      className={cn("h-[18px] w-[18px]", active ? "text-accent" : "")}
+                      strokeWidth={2}
+                    />
+                    {typeof item.badge === "number" && item.badge > 0 && (
+                      <span className="absolute -right-2 -top-2 flex h-4 min-w-4 items-center justify-center rounded-full bg-accent px-1 text-[10px] font-bold text-side lg:hidden">
+                        {item.badge}
+                      </span>
                     )}
-                  />
-                  {item.label}
+                  </span>
+                  <span className="hidden lg:inline">{item.label}</span>
                 </span>
                 {typeof item.badge === "number" && item.badge > 0 && (
-                  <span className="inline-flex min-w-[20px] h-5 items-center justify-center rounded-full bg-teal-700 px-1.5 text-[11px] font-semibold text-white tabular-nums">
+                  <span className="hidden h-5 min-w-5 items-center justify-center rounded-full bg-accent px-1.5 text-[11px] font-bold text-side tabular-nums lg:inline-flex">
                     {item.badge}
                   </span>
                 )}
@@ -165,96 +178,92 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           })}
         </nav>
 
-        <div className="p-3 lg:p-4 border-t border-slate-100 space-y-2.5">
+        <div className="space-y-2 px-3.5 pb-5 lg:px-5">
           {installPrompt && (
-            <Button variant="outline" size="sm" className="w-full" onClick={handleInstall}>
+            <button
+              type="button"
+              onClick={handleInstall}
+              className="flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-white/10 text-xs font-semibold text-white hover:bg-white/5"
+            >
               <Download className="h-3.5 w-3.5" />
-              Install App
-            </Button>
+              <span className="hidden lg:inline">Install app</span>
+            </button>
           )}
-          <div className="flex items-center justify-between gap-2 rounded-lg bg-slate-50 px-2.5 py-2 border border-slate-200/70">
-            <div className="flex items-center gap-2 min-w-0">
+          <div className="flex items-center justify-center gap-2 rounded-xl bg-white/[0.05] px-2.5 py-2.5 lg:justify-between">
+            <div className="flex min-w-0 items-center gap-2">
               <span
                 className={cn(
-                  "h-2 w-2 rounded-full shrink-0",
-                  mode === "supabase" ? "bg-emerald-500" : "bg-amber-500"
+                  "h-2 w-2 shrink-0 rounded-full",
+                  mode === "supabase" ? "bg-emerald-400" : "bg-accent"
                 )}
               />
-              <span className="text-[11px] font-medium text-slate-600 truncate">
-                {mode === "supabase" ? "Live Sync" : "Local Demo Mode"}
+              <span className="hidden truncate text-[11px] font-semibold text-[#c3c2da] lg:inline">
+                {mode === "supabase" ? "Live sync" : "Demo data"}
               </span>
             </div>
             <button
               type="button"
               onClick={() => refresh()}
               title="Sync now"
-              className="text-slate-400 hover:text-slate-700 p-1 rounded cursor-pointer"
+              className="hidden cursor-pointer rounded p-1 text-[#8f8eae] hover:text-white lg:block"
             >
-              <RefreshCw className={cn("h-3.5 w-3.5", syncing && "animate-spin text-teal-700")} />
+              <RefreshCw className={cn("h-3.5 w-3.5", syncing && "animate-spin text-accent")} />
             </button>
           </div>
           {mode === "supabase" && (
-            <Button
-              variant="ghost"
-              size="sm"
-              className="w-full justify-start text-slate-600"
+            <button
+              type="button"
               onClick={handleSignOut}
+              className="flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-xl text-xs font-semibold text-[#a3a2c0] hover:bg-white/5 hover:text-white"
             >
               <LogOut className="h-3.5 w-3.5" />
-              Sign out
-            </Button>
+              <span className="hidden lg:inline">Sign out</span>
+            </button>
           )}
         </div>
       </aside>
 
-      {/* Mobile Sticky Header */}
-      <header className="md:hidden sticky top-0 z-30 h-14 bg-white/95 backdrop-blur border-b border-slate-200 px-3 flex items-center justify-between gap-2">
-        <Link href="/" className="flex items-center gap-2 min-w-0">
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-teal-700 text-white">
-            <Bike className="h-4 w-4" />
-          </div>
+      {/* Mobile top bar */}
+      <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-2 border-b border-line/70 bg-paper/90 px-4 backdrop-blur md:hidden">
+        <Link href="/" className="flex min-w-0 items-center gap-2.5">
+          <BrandMark size="sm" />
           <div className="min-w-0">
-            <div className="text-sm font-bold tracking-tight text-slate-900 leading-tight truncate">
+            <div className="font-display text-[1.05rem] font-semibold leading-none tracking-tight text-ink">
               RideCare
             </div>
-            <div className="flex items-center gap-1 text-[10px] text-slate-500 leading-tight">
+            <div className="mt-1 flex items-center gap-1.5 text-[10px] font-semibold text-muted">
               <span
                 className={cn(
                   "h-1.5 w-1.5 rounded-full",
-                  mode === "supabase" ? "bg-emerald-500" : "bg-amber-500"
+                  mode === "supabase" ? "bg-emerald-500" : "bg-accent"
                 )}
               />
-              <span>{mode === "supabase" ? "Live Sync" : "Demo Seed"}</span>
+              {mode === "supabase" ? "Live sync" : "Demo data"}
             </div>
           </div>
         </Link>
 
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex shrink-0 items-center gap-2">
           {installPrompt && (
-            <Button variant="outline" size="sm" onClick={handleInstall} className="h-8 px-2">
-              <Download className="h-3.5 w-3.5" />
+            <Button variant="outline" size="sm" onClick={handleInstall} className="h-9 w-9 px-0">
+              <Download className="h-4 w-4" />
             </Button>
           )}
-          <Button
-            size="sm"
-            onClick={() => openAddDeliveryForCustomer()}
-            className="h-8 px-2.5 text-xs"
-          >
-            <Plus className="h-3.5 w-3.5" />
+          <Button size="sm" onClick={() => openAddDelivery()}>
+            <Plus className="h-4 w-4" strokeWidth={2.6} />
             Delivery
           </Button>
         </div>
       </header>
 
-      {/* Main Content Area */}
-      <main className="flex-1 md:pl-52 lg:pl-60 min-w-0 pb-20 md:pb-8">
-        <div className="mx-auto max-w-6xl px-3.5 py-4 sm:px-6 sm:py-6">{children}</div>
+      <main className="min-w-0 flex-1 pb-28 md:pb-12 md:pl-[76px] lg:pl-64">
+        <div className="mx-auto max-w-6xl px-4 py-6 sm:px-7 sm:py-9 lg:px-10">{children}</div>
       </main>
 
-      {/* Mobile Bottom Navigation */}
+      {/* Mobile bottom navigation */}
       <nav
         aria-label="Primary mobile navigation"
-        className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-slate-200 h-16 px-1 grid grid-cols-4"
+        className="fixed inset-x-3 bottom-3 z-30 grid h-16 grid-cols-4 rounded-2xl bg-side/95 p-1.5 shadow-lift backdrop-blur md:hidden"
       >
         {navItems.map((item) => {
           const active = item.match(pathname);
@@ -264,14 +273,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               key={item.href}
               href={item.href}
               className={cn(
-                "relative flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors",
-                active ? "text-teal-700" : "text-slate-500 hover:text-slate-900"
+                "relative flex flex-col items-center justify-center gap-1 rounded-xl text-[10.5px] font-semibold transition-colors",
+                active ? "bg-white/10 text-white" : "text-[#9d9cbb]"
               )}
             >
               <div className="relative">
-                <Icon className="h-5 w-5" />
+                <Icon className={cn("h-5 w-5", active && "text-accent")} strokeWidth={2} />
                 {typeof item.badge === "number" && item.badge > 0 && (
-                  <span className="absolute -top-1.5 -right-2.5 inline-flex min-w-[16px] h-4 items-center justify-center rounded-full bg-teal-700 px-1 text-[10px] font-bold text-white tabular-nums">
+                  <span className="absolute -right-2.5 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-accent px-1 text-[10px] font-bold text-side tabular-nums">
                     {item.badge}
                   </span>
                 )}
@@ -282,34 +291,28 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         })}
       </nav>
 
-      {/* Add Delivery Global Modal */}
       <AddDeliveryDialog />
 
-      {/* Toast Stack */}
       {toasts.length > 0 && (
-        <div className="fixed top-16 right-3 md:top-auto md:bottom-5 md:right-5 z-50 flex flex-col gap-2 w-[calc(100%-24px)] max-w-sm pointer-events-none">
+        <div className="pointer-events-none fixed right-3 top-[72px] z-50 flex w-[calc(100%-24px)] max-w-sm flex-col gap-2 md:bottom-6 md:right-6 md:top-auto">
           {toasts.map((toast) => (
             <div
               key={toast.id}
               className={cn(
-                "pointer-events-auto flex items-start gap-2.5 rounded-xl border bg-white p-3.5 shadow-lg",
-                toast.variant === "error"
-                  ? "border-rose-200 bg-rose-50/95 text-rose-950"
-                  : toast.variant === "success"
-                  ? "border-teal-200 bg-white text-slate-900"
-                  : "border-slate-200 text-slate-900"
+                "rise-in pointer-events-auto flex items-start gap-3 rounded-2xl border bg-surface p-3.5 shadow-lift",
+                toast.variant === "error" ? "border-rose-200" : "border-line"
               )}
             >
               <CheckCircle2
                 className={cn(
-                  "h-4 w-4 shrink-0 mt-0.5",
-                  toast.variant === "error" ? "text-rose-600" : "text-teal-700"
+                  "mt-0.5 h-[18px] w-[18px] shrink-0",
+                  toast.variant === "error" ? "text-rose-600" : "text-emerald-600"
                 )}
               />
-              <div className="flex-1 min-w-0">
-                <div className="text-xs font-semibold">{toast.title}</div>
+              <div className="min-w-0 flex-1">
+                <div className="text-[13px] font-bold text-ink">{toast.title}</div>
                 {toast.description && (
-                  <div className="text-xs text-slate-600 mt-0.5 leading-snug">
+                  <div className="mt-0.5 text-xs leading-snug text-muted">
                     {toast.description}
                   </div>
                 )}
@@ -317,7 +320,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <button
                 type="button"
                 onClick={() => dismissToast(toast.id)}
-                className="text-slate-400 hover:text-slate-700 p-0.5 cursor-pointer"
+                className="cursor-pointer rounded p-0.5 text-faint hover:text-ink"
+                aria-label="Dismiss"
               >
                 <X className="h-3.5 w-3.5" />
               </button>

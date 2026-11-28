@@ -107,22 +107,14 @@ export interface RideCareDatabase {
 }
 
 export interface AddDeliveryInput {
-  mode: "new" | "existing";
-  existingCustomerId?: string;
-  name?: string;
-  phone?: string;
+  name: string;
+  phone: string;
   email?: string;
-  address?: string;
-  customerNotes?: string;
   model: string;
-  reg_no: string;
-  chassis_no: string;
+  reg_no?: string;
+  chassis_no?: string;
   delivery_date: string;
-  last_km: number;
-  scootyNotes?: string;
   hasLoan: boolean;
   loanCompany?: string;
-  loanRefId?: string;
-  emiDay?: number;
   nextEmiDate?: string;
 }

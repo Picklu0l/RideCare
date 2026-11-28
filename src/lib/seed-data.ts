@@ -3,17 +3,49 @@ import type {
   Customer,
   Loan,
   MessageTemplate,
-  Reminder,
   RideCareDatabase,
   Scooty,
   ServiceRecord,
 } from "@/types/ridecare";
-import { DEFAULT_TEMPLATES, renderBilingualMessage } from "@/lib/templates";
+import { DEFAULT_TEMPLATES } from "@/lib/templates";
+import {
+  VOID_SERVICE_CHARGE,
+  generateScootyServices,
+  runDailyMaintenance,
+} from "@/lib/schedule";
 import { addDays, addMonthsSafe, todayISO } from "@/lib/utils";
 
+interface SeedCustomer {
+  name: string;
+  phone: string;
+  email: string | null;
+  address: string;
+  notes: string;
+  scooty: {
+    model: string;
+    reg_no: string;
+    chassis_no: string;
+    delivery_date: string;
+    last_km: number;
+    notes: string;
+  };
+  services?: Array<
+    Partial<Pick<ServiceRecord, "due_date" | "status" | "done_date" | "km_at_service" | "charge">>
+  >;
+  loan?: { company: string; ref: string; nextEmi: string };
+}
+
+/**
+ * Demo data built relative to "today" so every reminder type has a live example on the
+ * Messages page: one scooty per customer.
+ */
 export function createSeedDatabase(): RideCareDatabase {
   const today = todayISO();
   const nowIso = new Date().toISOString();
+  const dueIn = (days: number, n = 1) => {
+    const due = addDays(today, days);
+    return { due, delivery: addMonthsSafe(due, -n) };
+  };
 
   const settings: AppSettings = {
     id: "default",
@@ -31,652 +63,244 @@ export function createSeedDatabase(): RideCareDatabase {
     updated_at: nowIso,
   }));
 
-  const customers: Customer[] = [
+  const soon = dueIn(7);
+  const dueToday = dueIn(0);
+  const lastGrace = dueIn(-10);
+  const justVoid = dueIn(-11);
+  const doneYesterday = dueIn(-2);
+  const doneTwoDays = dueIn(-3);
+  const olderVoid = dueIn(-40);
+
+  const seeds: SeedCustomer[] = [
     {
-      id: "cust-1",
+      name: "Arindam Ghosh",
+      phone: "+919903477612",
+      email: "arindam.ghosh@example.com",
+      address: "212 Dum Dum Park, Kolkata 700055",
+      notes: "Delivered today. Prefers WhatsApp in Bengali.",
+      scooty: {
+        model: "TVS Ntorq 125",
+        reg_no: "WB 08 K 5520",
+        chassis_no: "MD626EG58P1L91034",
+        delivery_date: today,
+        last_km: 4,
+        notes: "Race XP · Nardo Grey",
+      },
+      loan: { company: "Bajaj Finserv", ref: "BF-KOL-77120", nextEmi: addDays(today, 24) },
+    },
+    {
+      name: "Moumita Chakraborty",
+      phone: "+919836511094",
+      email: null,
+      address: "14 Shibpur Tram Depot, Howrah 711102",
+      notes: "Prefers a Bengali voice note follow-up.",
+      scooty: {
+        model: "Bajaj Chetak 2903",
+        reg_no: "WB 12 BM 6045",
+        chassis_no: "MD2B72BX0RCM31004",
+        delivery_date: addDays(today, -3),
+        last_km: 42,
+        notes: "Indigo Metallic",
+      },
+      loan: { company: "IDFC First Bank", ref: "IDFC-HWH-30418", nextEmi: addDays(today, 3) },
+    },
+    {
       name: "Subhajit Chatterjee",
       phone: "+919831044512",
       email: "subhajit.c@example.com",
       address: "BE-42, Salt Lake Sector I, Kolkata 700064",
       notes: "Prefers Saturday morning slot. Regular on maintenance.",
-      created_at: addDays(today, -65) + "T10:15:00.000Z",
+      scooty: {
+        model: "Honda Activa 6G",
+        reg_no: "WB 02 AQ 4821",
+        chassis_no: "ME4JF505AMK112233",
+        delivery_date: soon.delivery,
+        last_km: 455,
+        notes: "Matte Axis Grey · Guard fitted",
+      },
+      services: [{ due_date: soon.due }],
+      loan: { company: "HDFC Two-Wheeler", ref: "HDFC-TW-99214", nextEmi: addDays(today, 1) },
     },
     {
-      id: "cust-2",
       name: "Ananya Roy",
       phone: "+919874512390",
       email: "ananya.roy@example.com",
       address: "18 Diamond Harbour Rd, Behala, Kolkata 700034",
-      notes: "1st service grace period ending soon — remind on WhatsApp.",
-      created_at: addDays(today, -40) + "T11:30:00.000Z",
+      notes: "Free service falls today. Confirm slot on WhatsApp.",
+      scooty: {
+        model: "TVS Jupiter 125",
+        reg_no: "WB 06 T 9104",
+        chassis_no: "MD626BG49N1K88210",
+        delivery_date: dueToday.delivery,
+        last_km: 512,
+        notes: "Dawn Orange",
+      },
+      services: [{ due_date: dueToday.due }],
+      loan: { company: "HDFC Two-Wheeler", ref: "HDFC-TW-55871", nextEmi: today },
     },
     {
-      id: "cust-3",
       name: "Debashis Mondal",
       phone: "+919748231109",
       email: null,
       address: "Colony More, Barasat, North 24 Parganas",
-      notes: "No email address; always reach via WhatsApp or SMS.",
-      created_at: addDays(today, -45) + "T09:45:00.000Z",
+      notes: "No email. Reach via WhatsApp or SMS.",
+      scooty: {
+        model: "Suzuki Access 125",
+        reg_no: "WB 24 AC 3319",
+        chassis_no: "MB8DP11ALN8300412",
+        delivery_date: lastGrace.delivery,
+        last_km: 560,
+        notes: "Pearl Mirage White",
+      },
+      services: [{ due_date: lastGrace.due }],
     },
     {
-      id: "cust-4",
       name: "Rituparna Sen",
       phone: "+919051288741",
       email: "rituparna.sen@example.com",
       address: "45A Gariahat Rd, Ballygunge, Kolkata 700019",
-      notes: "Bought second scooty for sister. Very responsive on email.",
-      created_at: addDays(today, -95) + "T14:20:00.000Z",
-    },
-    {
-      id: "cust-5",
-      name: "Arindam Ghosh",
-      phone: "+919903477612",
-      email: "arindam.ghosh@example.com",
-      address: "212 Dum Dum Park, Kolkata 700055",
-      notes: "Delivered today! Send welcome & review link in 3 days.",
-      created_at: today + "T08:30:00.000Z",
-    },
-    {
-      id: "cust-6",
-      name: "Moumita Chakraborty",
-      phone: "+919836511094",
-      email: null,
-      address: "14 Shibpur Tram Depot, Howrah 711102",
-      notes: "EMI on 1st/monthly cycle; prefers Bengali voice note follow-up.",
-      created_at: addDays(today, -23) + "T16:10:00.000Z",
-    },
-  ];
-
-  const scooties: Scooty[] = [
-    {
-      id: "scooty-1",
-      customer_id: "cust-1",
-      model: "Honda Activa 6G",
-      reg_no: "WB 02 AQ 4821",
-      chassis_no: "ME4JF505AMK112233",
-      delivery_date: addMonthsSafe(today, -1), // 1st service due TODAY
-      last_km: 485,
-      notes: "Matte Axis Grey · Accessory guard fitted",
-      created_at: addMonthsSafe(today, -1) + "T10:30:00.000Z",
-    },
-    {
-      id: "scooty-2",
-      customer_id: "cust-2",
-      model: "TVS Jupiter 125",
-      reg_no: "WB 06 T 9104",
-      chassis_no: "MD626BG49N1K88210",
-      delivery_date: addDays(addMonthsSafe(today, -1), -8), // 1st service 8 days overdue -> 2 grace days left!
-      last_km: 540,
-      notes: "Dawn Orange",
-      created_at: addDays(addMonthsSafe(today, -1), -8) + "T12:00:00.000Z",
-    },
-    {
-      id: "scooty-3",
-      customer_id: "cust-3",
-      model: "Suzuki Access 125",
-      reg_no: "WB 24 AC 3319",
-      chassis_no: "MB8DP11ALN8300412",
-      delivery_date: addDays(addMonthsSafe(today, -1), -13), // 1st service 13 days overdue -> VOID (Rs 100)!
-      last_km: 610,
-      notes: "Pearl Mirage White",
-      created_at: addDays(addMonthsSafe(today, -1), -13) + "T10:00:00.000Z",
-    },
-    {
-      id: "scooty-4",
-      customer_id: "cust-4",
-      model: "Ather Rizta Z",
-      reg_no: "WB 02 AS 7740",
-      chassis_no: "MYHA8200ZRK004819",
-      delivery_date: addMonthsSafe(today, -3), // 1st & 2nd done, 3rd due today
-      last_km: 1410,
-      notes: "Siachen White · Pro Pack",
-      created_at: addMonthsSafe(today, -3) + "T15:00:00.000Z",
-    },
-    {
-      id: "scooty-5",
-      customer_id: "cust-4",
-      model: "Hero Pleasure+ Xtec",
-      reg_no: "WB 02 AT 1192",
-      chassis_no: "MBLJAW210PGK77102",
-      delivery_date: addDays(today, -3), // Delivery Google Review due today
-      last_km: 42,
-      notes: "Jubilant Yellow",
-      created_at: addDays(today, -3) + "T13:00:00.000Z",
-    },
-    {
-      id: "scooty-6",
-      customer_id: "cust-5",
-      model: "TVS Ntorq 125 Race XP",
-      reg_no: "WB 08 K 5520",
-      chassis_no: "MD626EG58P2L91034",
-      delivery_date: today, // Delivered today
-      last_km: 8,
-      notes: "Race Red · Helmet & cover handed over",
-      created_at: today + "T08:45:00.000Z",
-    },
-    {
-      id: "scooty-7",
-      customer_id: "cust-6",
-      model: "Bajaj Chetak 2903",
-      reg_no: "WB 12 BM 6045",
-      chassis_no: "MD2B72BX0RCM31904",
-      delivery_date: addDays(today, -23), // 1st service due in ~7 days
-      last_km: 310,
-      notes: "Brooklyn Black",
-      created_at: addDays(today, -23) + "T16:30:00.000Z",
-    },
-  ];
-
-  const services: ServiceRecord[] = [
-    // Scooty 1: 1st service due TODAY
-    {
-      id: "svc-1-1",
-      scooty_id: "scooty-1",
-      number: 1,
-      due_date: today,
-      km_target: 500,
-      status: "pending",
-      done_date: null,
-      km_at_service: null,
-      charge: 0,
-      created_at: nowIso,
-    },
-    {
-      id: "svc-1-2",
-      scooty_id: "scooty-1",
-      number: 2,
-      due_date: addMonthsSafe(scooties[0].delivery_date, 2),
-      km_target: 1000,
-      status: "pending",
-      done_date: null,
-      km_at_service: null,
-      charge: 0,
-      created_at: nowIso,
-    },
-    {
-      id: "svc-1-3",
-      scooty_id: "scooty-1",
-      number: 3,
-      due_date: addMonthsSafe(scooties[0].delivery_date, 3),
-      km_target: 1500,
-      status: "pending",
-      done_date: null,
-      km_at_service: null,
-      charge: 0,
-      created_at: nowIso,
-    },
-
-    // Scooty 2: 1st service 8 days overdue (within 10-day grace)
-    {
-      id: "svc-2-1",
-      scooty_id: "scooty-2",
-      number: 1,
-      due_date: addDays(today, -8),
-      km_target: 500,
-      status: "pending",
-      done_date: null,
-      km_at_service: null,
-      charge: 0,
-      created_at: nowIso,
-    },
-    {
-      id: "svc-2-2",
-      scooty_id: "scooty-2",
-      number: 2,
-      due_date: addMonthsSafe(scooties[1].delivery_date, 2),
-      km_target: 1000,
-      status: "pending",
-      done_date: null,
-      km_at_service: null,
-      charge: 0,
-      created_at: nowIso,
-    },
-    {
-      id: "svc-2-3",
-      scooty_id: "scooty-2",
-      number: 3,
-      due_date: addMonthsSafe(scooties[1].delivery_date, 3),
-      km_target: 1500,
-      status: "pending",
-      done_date: null,
-      km_at_service: null,
-      charge: 0,
-      created_at: nowIso,
-    },
-
-    // Scooty 3: 1st service 13 days overdue -> VOID (Rs 100)
-    {
-      id: "svc-3-1",
-      scooty_id: "scooty-3",
-      number: 1,
-      due_date: addDays(today, -13),
-      km_target: 500,
-      status: "void",
-      done_date: null,
-      km_at_service: null,
-      charge: 100,
-      created_at: nowIso,
-    },
-    {
-      id: "svc-3-2",
-      scooty_id: "scooty-3",
-      number: 2,
-      due_date: addMonthsSafe(scooties[2].delivery_date, 2),
-      km_target: 1000,
-      status: "pending",
-      done_date: null,
-      km_at_service: null,
-      charge: 0,
-      created_at: nowIso,
-    },
-    {
-      id: "svc-3-3",
-      scooty_id: "scooty-3",
-      number: 3,
-      due_date: addMonthsSafe(scooties[2].delivery_date, 3),
-      km_target: 1500,
-      status: "pending",
-      done_date: null,
-      km_at_service: null,
-      charge: 0,
-      created_at: nowIso,
-    },
-
-    // Scooty 4: 1st & 2nd done, 3rd due in 2 days
-    {
-      id: "svc-4-1",
-      scooty_id: "scooty-4",
-      number: 1,
-      due_date: addMonthsSafe(scooties[3].delivery_date, 1),
-      km_target: 500,
-      status: "done",
-      done_date: addMonthsSafe(scooties[3].delivery_date, 1),
-      km_at_service: 490,
-      charge: 0,
-      created_at: nowIso,
-    },
-    {
-      id: "svc-4-2",
-      scooty_id: "scooty-4",
-      number: 2,
-      due_date: addMonthsSafe(scooties[3].delivery_date, 2),
-      km_target: 1000,
-      status: "done",
-      done_date: addDays(addMonthsSafe(scooties[3].delivery_date, 2), 2),
-      km_at_service: 980,
-      charge: 0,
-      created_at: nowIso,
-    },
-    {
-      id: "svc-4-3",
-      scooty_id: "scooty-4",
-      number: 3,
-      due_date: today,
-      km_target: 1500,
-      status: "pending",
-      done_date: null,
-      km_at_service: null,
-      charge: 0,
-      created_at: nowIso,
-    },
-
-    // Scooty 5: fresh delivery (-3d)
-    {
-      id: "svc-5-1",
-      scooty_id: "scooty-5",
-      number: 1,
-      due_date: addMonthsSafe(scooties[4].delivery_date, 1),
-      km_target: 500,
-      status: "pending",
-      done_date: null,
-      km_at_service: null,
-      charge: 0,
-      created_at: nowIso,
-    },
-    {
-      id: "svc-5-2",
-      scooty_id: "scooty-5",
-      number: 2,
-      due_date: addMonthsSafe(scooties[4].delivery_date, 2),
-      km_target: 1000,
-      status: "pending",
-      done_date: null,
-      km_at_service: null,
-      charge: 0,
-      created_at: nowIso,
-    },
-    {
-      id: "svc-5-3",
-      scooty_id: "scooty-5",
-      number: 3,
-      due_date: addMonthsSafe(scooties[4].delivery_date, 3),
-      km_target: 1500,
-      status: "pending",
-      done_date: null,
-      km_at_service: null,
-      charge: 0,
-      created_at: nowIso,
-    },
-
-    // Scooty 6: delivered today
-    {
-      id: "svc-6-1",
-      scooty_id: "scooty-6",
-      number: 1,
-      due_date: addMonthsSafe(today, 1),
-      km_target: 500,
-      status: "pending",
-      done_date: null,
-      km_at_service: null,
-      charge: 0,
-      created_at: nowIso,
-    },
-    {
-      id: "svc-6-2",
-      scooty_id: "scooty-6",
-      number: 2,
-      due_date: addMonthsSafe(today, 2),
-      km_target: 1000,
-      status: "pending",
-      done_date: null,
-      km_at_service: null,
-      charge: 0,
-      created_at: nowIso,
-    },
-    {
-      id: "svc-6-3",
-      scooty_id: "scooty-6",
-      number: 3,
-      due_date: addMonthsSafe(today, 3),
-      km_target: 1500,
-      status: "pending",
-      done_date: null,
-      km_at_service: null,
-      charge: 0,
-      created_at: nowIso,
-    },
-
-    // Scooty 7: 1st service due in 7 days
-    {
-      id: "svc-7-1",
-      scooty_id: "scooty-7",
-      number: 1,
-      due_date: addDays(today, 7),
-      km_target: 500,
-      status: "pending",
-      done_date: null,
-      km_at_service: null,
-      charge: 0,
-      created_at: nowIso,
-    },
-    {
-      id: "svc-7-2",
-      scooty_id: "scooty-7",
-      number: 2,
-      due_date: addMonthsSafe(scooties[6].delivery_date, 2),
-      km_target: 1000,
-      status: "pending",
-      done_date: null,
-      km_at_service: null,
-      charge: 0,
-      created_at: nowIso,
-    },
-    {
-      id: "svc-7-3",
-      scooty_id: "scooty-7",
-      number: 3,
-      due_date: addMonthsSafe(scooties[6].delivery_date, 3),
-      km_target: 1500,
-      status: "pending",
-      done_date: null,
-      km_at_service: null,
-      charge: 0,
-      created_at: nowIso,
-    },
-  ];
-
-  const emiDayTomorrow = Number(addDays(today, 1).slice(8, 10));
-  const emiDayThree = Number(addDays(today, 3).slice(8, 10));
-  const emiDayToday = Number(today.slice(8, 10));
-
-  const loans: Loan[] = [
-    {
-      id: "loan-1",
-      customer_id: "cust-1",
-      scooty_id: "scooty-1",
-      company: "Bajaj Finserv",
-      loan_ref_id: "BF-KOL-99214",
-      emi_day: emiDayTomorrow,
-      next_emi_date: addDays(today, 1),
-      status: "active",
-      created_at: nowIso,
-    },
-    {
-      id: "loan-2",
-      customer_id: "cust-2",
-      scooty_id: "scooty-2",
-      company: "HDFC Two-Wheeler",
-      loan_ref_id: "HDFC-TW-44120",
-      emi_day: emiDayToday,
-      next_emi_date: today,
-      status: "active",
-      created_at: nowIso,
-    },
-    {
-      id: "loan-3",
-      customer_id: "cust-6",
-      scooty_id: "scooty-7",
-      company: "IDFC First Bank",
-      loan_ref_id: "IDFC-EV-10482",
-      emi_day: emiDayThree,
-      next_emi_date: addDays(today, 3),
-      status: "active",
-      created_at: nowIso,
-    },
-  ];
-
-  const reminders: Reminder[] = [
-    {
-      id: "rem-1",
-      customer_id: "cust-1",
-      type: "service_due",
-      ref_id: "svc-1-1",
-      due_date: today,
-      status: "pending",
-      channel: null,
-      sent_at: null,
-      message_text: renderBilingualMessage(templates, "service_due", {
-        customer_name: "Subhajit Chatterjee",
-        model: "Honda Activa 6G",
-        reg_no: "WB 02 AQ 4821",
-        service_number: 1,
-        km_target: 500,
-        due_date: today,
-        grace_end_date: addDays(today, 10),
-        settings,
-      }),
-      created_at: nowIso,
-    },
-    {
-      id: "rem-2",
-      customer_id: "cust-1",
-      type: "emi_1d",
-      ref_id: "loan-1",
-      due_date: today,
-      status: "pending",
-      channel: null,
-      sent_at: null,
-      message_text: renderBilingualMessage(templates, "emi_1d", {
-        customer_name: "Subhajit Chatterjee",
-        model: "Honda Activa 6G",
-        reg_no: "WB 02 AQ 4821",
-        emi_date: addDays(today, 1),
-        company: "Bajaj Finserv",
-        settings,
-      }),
-      created_at: nowIso,
-    },
-    {
-      id: "rem-3",
-      customer_id: "cust-2",
-      type: "emi_due",
-      ref_id: "loan-2",
-      due_date: today,
-      status: "pending",
-      channel: null,
-      sent_at: null,
-      message_text: renderBilingualMessage(templates, "emi_due", {
-        customer_name: "Ananya Roy",
-        model: "TVS Jupiter 125",
-        reg_no: "WB 06 T 9104",
-        emi_date: today,
-        company: "HDFC Two-Wheeler",
-        settings,
-      }),
-      created_at: nowIso,
-    },
-    {
-      id: "rem-4",
-      customer_id: "cust-5",
-      type: "delivery_thanks",
-      ref_id: "scooty-6",
-      due_date: today,
-      status: "pending",
-      channel: null,
-      sent_at: null,
-      message_text: renderBilingualMessage(templates, "delivery_thanks", {
-        customer_name: "Arindam Ghosh",
-        model: "TVS Ntorq 125 Race XP",
-        reg_no: "WB 08 K 5520",
-        settings,
-      }),
-      created_at: nowIso,
-    },
-    {
-      id: "rem-5",
-      customer_id: "cust-4",
-      type: "google_review_delivery",
-      ref_id: "scooty-5",
-      due_date: today,
-      status: "pending",
-      channel: null,
-      sent_at: null,
-      message_text: renderBilingualMessage(templates, "google_review_delivery", {
-        customer_name: "Rituparna Sen",
-        model: "Hero Pleasure+ Xtec",
-        reg_no: "WB 02 AT 1192",
-        settings,
-      }),
-      created_at: nowIso,
-    },
-    {
-      id: "rem-6",
-      customer_id: "cust-6",
-      type: "service_reminder_7d",
-      ref_id: "svc-7-1",
-      due_date: today,
-      status: "pending",
-      channel: null,
-      sent_at: null,
-      message_text: renderBilingualMessage(templates, "service_reminder_7d", {
-        customer_name: "Moumita Chakraborty",
-        model: "Bajaj Chetak 2903",
-        reg_no: "WB 12 BM 6045",
-        service_number: 1,
-        km_target: 500,
-        due_date: addDays(today, 7),
-        grace_end_date: addDays(today, 17),
-        settings,
-      }),
-      created_at: nowIso,
-    },
-    {
-      id: "rem-7",
-      customer_id: "cust-3",
-      type: "service_void",
-      ref_id: "svc-3-1",
-      due_date: addDays(today, -2), // Overdue unsent reminder!
-      status: "pending",
-      channel: null,
-      sent_at: null,
-      message_text: renderBilingualMessage(templates, "service_void", {
-        customer_name: "Debashis Mondal",
-        model: "Suzuki Access 125",
-        reg_no: "WB 24 AC 3319",
-        service_number: 1,
-        km_target: 500,
-        due_date: addDays(today, -13),
-        grace_end_date: addDays(today, -3),
-        settings,
-      }),
-      created_at: addDays(today, -2) + "T03:00:00.000Z",
-    },
-    {
-      id: "rem-8",
-      customer_id: "cust-2",
-      type: "service_due",
-      ref_id: "svc-2-1",
-      due_date: addDays(today, -8),
-      status: "sent",
-      channel: "whatsapp",
-      sent_at: addDays(today, -8) + "T09:15:00.000Z",
-      message_text: renderBilingualMessage(templates, "service_due", {
-        customer_name: "Ananya Roy",
-        model: "TVS Jupiter 125",
-        reg_no: "WB 06 T 9104",
-        service_number: 1,
-        km_target: 500,
-        due_date: addDays(today, -8),
-        grace_end_date: addDays(today, 2),
-        settings,
-      }),
-      created_at: addDays(today, -8) + "T03:00:00.000Z",
-    },
-    {
-      id: "rem-9",
-      customer_id: "cust-4",
-      type: "service_feedback",
-      ref_id: "svc-4-2",
-      due_date: addDays(addMonthsSafe(scooties[3].delivery_date, 2), 3),
-      status: "sent",
-      channel: "email",
-      sent_at: addDays(addMonthsSafe(scooties[3].delivery_date, 2), 3) + "T03:05:00.000Z",
-      message_text: renderBilingualMessage(templates, "service_feedback", {
-        customer_name: "Rituparna Sen",
+      notes: "Missed the free service window. Very responsive on email.",
+      scooty: {
         model: "Ather Rizta Z",
         reg_no: "WB 02 AS 7740",
-        service_number: 2,
-        settings,
-      }),
-      created_at: addDays(addMonthsSafe(scooties[3].delivery_date, 2), 3) + "T03:00:00.000Z",
+        chassis_no: "MYHA8200ZRK004819",
+        delivery_date: justVoid.delivery,
+        last_km: 640,
+        notes: "Siachen White · Pro Pack",
+      },
+      services: [{ due_date: justVoid.due }],
     },
     {
-      id: "rem-10",
-      customer_id: "cust-3",
-      type: "google_review_delivery",
-      ref_id: "scooty-3",
-      due_date: addDays(scooties[2].delivery_date, 3),
-      status: "skipped",
-      channel: null,
-      sent_at: null,
-      message_text: renderBilingualMessage(templates, "google_review_delivery", {
-        customer_name: "Debashis Mondal",
-        model: "Suzuki Access 125",
-        reg_no: "WB 24 AC 3319",
-        settings,
-      }),
-      created_at: addDays(scooties[2].delivery_date, 3) + "T03:00:00.000Z",
+      name: "Sourav Dutta",
+      phone: "+919163220871",
+      email: "sourav.dutta@example.com",
+      address: "9 Lake Gardens, Kolkata 700045",
+      notes: "Came in for service #1 yesterday.",
+      scooty: {
+        model: "Hero Pleasure+ Xtec",
+        reg_no: "WB 02 AT 1192",
+        chassis_no: "MBLJAW210PGK77102",
+        delivery_date: doneYesterday.delivery,
+        last_km: 520,
+        notes: "Pearl Silver White",
+      },
+      services: [
+        {
+          due_date: doneYesterday.due,
+          status: "done",
+          done_date: addDays(today, -1),
+          km_at_service: 520,
+        },
+      ],
+    },
+    {
+      name: "Priyanka Bose",
+      phone: "+919830567720",
+      email: "priyanka.bose@example.com",
+      address: "27 Jodhpur Park, Kolkata 700068",
+      notes: "Service #1 done two days ago.",
+      scooty: {
+        model: "Honda Dio",
+        reg_no: "WB 04 AG 2208",
+        chassis_no: "ME4JK49CPNK300518",
+        delivery_date: doneTwoDays.delivery,
+        last_km: 505,
+        notes: "Sports Red",
+      },
+      services: [
+        {
+          due_date: doneTwoDays.due,
+          status: "done",
+          done_date: addDays(today, -2),
+          km_at_service: 505,
+        },
+      ],
+    },
+    {
+      name: "Rahul Saha",
+      phone: "+919432108865",
+      email: null,
+      address: "3 Kestopur Main Rd, Kolkata 700101",
+      notes: "Service #1 lapsed (Rs 100). Service #2 in grace period.",
+      scooty: {
+        model: "Yamaha Fascino 125",
+        reg_no: "WB 74 BC 8812",
+        chassis_no: "ME1SEK1HXN2005533",
+        delivery_date: addMonthsSafe(olderVoid.due, -1),
+        last_km: 980,
+        notes: "Matte Black",
+      },
+      services: [
+        { due_date: olderVoid.due, status: "void", charge: VOID_SERVICE_CHARGE },
+        { due_date: addDays(today, -6) },
+      ],
     },
   ];
 
-  return {
+  const customers: Customer[] = [];
+  const scooties: Scooty[] = [];
+  const services: ServiceRecord[] = [];
+  const loans: Loan[] = [];
+
+  seeds.forEach((seed, i) => {
+    const n = i + 1;
+    const customer: Customer = {
+      id: `cust-${n}`,
+      name: seed.name,
+      phone: seed.phone,
+      email: seed.email,
+      address: seed.address,
+      notes: seed.notes,
+      created_at: seed.scooty.delivery_date + "T09:30:00.000Z",
+    };
+    const scooty: Scooty = {
+      id: `scooty-${n}`,
+      customer_id: customer.id,
+      ...seed.scooty,
+      created_at: seed.scooty.delivery_date + "T10:00:00.000Z",
+    };
+    customers.push(customer);
+    scooties.push(scooty);
+
+    generateScootyServices(scooty.id, scooty.delivery_date).forEach((svc, idx) => {
+      const override = seed.services?.[idx] ?? {};
+      services.push({ ...svc, id: `svc-${n}-${svc.number}`, ...override });
+    });
+
+    if (seed.loan) {
+      const emiDay = Number(seed.loan.nextEmi.slice(8, 10));
+      loans.push({
+        id: `loan-${n}`,
+        customer_id: customer.id,
+        scooty_id: scooty.id,
+        company: seed.loan.company,
+        loan_ref_id: seed.loan.ref,
+        emi_day: emiDay,
+        next_emi_date: seed.loan.nextEmi,
+        status: "active",
+        created_at: scooty.created_at,
+      });
+    }
+  });
+
+  const base: RideCareDatabase = {
     customers,
     scooties,
     services,
     loans,
-    reminders,
+    reminders: [],
     templates,
     settings,
+  };
+
+  const { db } = runDailyMaintenance(base, today);
+
+  return {
+    ...db,
+    reminders: db.reminders.map((r) =>
+      r.due_date < today
+        ? { ...r, status: "sent", channel: "whatsapp", sent_at: r.due_date + "T05:30:00.000Z" }
+        : r
+    ),
   };
 }

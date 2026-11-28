@@ -1,11 +1,17 @@
 import type { Metadata, Viewport } from "next";
-import { Geist_Mono, Noto_Sans_Bengali, Plus_Jakarta_Sans } from "next/font/google";
+import { Fraunces, Geist_Mono, Manrope, Noto_Sans_Bengali } from "next/font/google";
 import "./globals.css";
 import { RideCareProvider } from "@/components/ridecare-provider";
 import { AppShell } from "@/components/app-shell";
 
-const plusJakarta = Plus_Jakarta_Sans({
-  variable: "--font-plus-jakarta",
+const manrope = Manrope({
+  variable: "--font-manrope",
+  subsets: ["latin"],
+  display: "swap",
+});
+
+const fraunces = Fraunces({
+  variable: "--font-fraunces",
   subsets: ["latin"],
   display: "swap",
 });
@@ -43,7 +49,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#0f766e",
+  themeColor: "#14152b",
   width: "device-width",
   initialScale: 1,
 };
@@ -56,9 +62,9 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`${plusJakarta.variable} ${notoBengali.variable} ${geistMono.variable} h-full antialiased`}
+      className={`${manrope.variable} ${fraunces.variable} ${notoBengali.variable} ${geistMono.variable} h-full antialiased`}
     >
-      <body className="min-h-full bg-slate-50 text-slate-900">
+      <body className="min-h-full bg-paper text-ink">
         <RideCareProvider>
           <AppShell>{children}</AppShell>
         </RideCareProvider>

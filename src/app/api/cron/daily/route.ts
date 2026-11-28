@@ -55,6 +55,7 @@ async function handleCron(request: NextRequest) {
 
   const today = todayISO();
   const gmailReady = isGmailConfigured();
+  const maintenanceOnly = request.nextUrl.searchParams.get("scope") === "maintenance";
 
   if (isSupabaseConfigured()) {
     try {
@@ -100,40 +101,34 @@ async function handleCron(request: NextRequest) {
 
       const { db: nextDb, result } = runDailyMaintenance(snapshot, today);
 
-      // Persist voided services
-      const voidedIds = nextDb.services
-        .filter((s) => s.status === "void")
-        .map((s) => s.id);
-      if (result.voidedServicesCount > 0 && voidedIds.length > 0) {
-        for (const s of nextDb.services) {
-          const prev = snapshot.services.find((p) => p.id === s.id);
-          if (prev && prev.status === "pending" && s.status === "void") {
-            await admin
-              .from("services")
-              .update({ status: "void", charge: s.charge })
-              .eq("id", s.id);
-          }
-        }
+      for (const id of result.voidedServiceIds) {
+        await admin.from("services").update({ status: "void", charge: 100 }).eq("id", id);
+      }
+      for (const loan of result.rolledLoans) {
+        await admin
+          .from("loans")
+          .update({ next_emi_date: loan.next_emi_date })
+          .eq("id", loan.id);
+      }
+      if (result.removedReminderIds.length > 0) {
+        await admin.from("reminders").delete().in("id", result.removedReminderIds);
+      }
+      if (result.addedReminders.length > 0) {
+        await admin.from("reminders").insert(result.addedReminders);
       }
 
-      // Persist rolled loans
-      if (result.rolledLoansCount > 0) {
-        for (const l of nextDb.loans) {
-          const prev = snapshot.loans.find((p) => p.id === l.id);
-          if (prev && prev.next_emi_date !== l.next_emi_date) {
-            await admin
-              .from("loans")
-              .update({ next_emi_date: l.next_emi_date })
-              .eq("id", l.id);
-          }
-        }
-      }
-
-      // Insert newly generated reminders
-      if (result.newReminders.length > 0) {
-        await admin.from("reminders").upsert(result.newReminders, {
-          onConflict: "type,ref_id,due_date",
-          ignoreDuplicates: true,
+      if (maintenanceOnly) {
+        return NextResponse.json({
+          ok: true,
+          mode: "supabase",
+          date: today,
+          voidedServicesCount: result.voidedServicesCount,
+          rolledLoansCount: result.rolledLoansCount,
+          generatedRemindersCount: result.generatedRemindersCount,
+          gmailConfigured: gmailReady,
+          emailsSent: 0,
+          emailsSkippedNoAddress: 0,
+          emailErrors: [],
         });
       }
 
@@ -204,6 +199,29 @@ async function handleCron(request: NextRequest) {
   // Local Demo Mode
   const current = readLocalDb();
   const { db: updated, result } = runDailyMaintenance(current, today);
+
+  if (maintenanceOnly) {
+    if (
+      result.voidedServicesCount > 0 ||
+      result.rolledLoansCount > 0 ||
+      result.generatedRemindersCount > 0 ||
+      result.removedReminderIds.length > 0
+    ) {
+      writeLocalDb(updated);
+    }
+    return NextResponse.json({
+      ok: true,
+      mode: "demo",
+      date: today,
+      voidedServicesCount: result.voidedServicesCount,
+      rolledLoansCount: result.rolledLoansCount,
+      generatedRemindersCount: result.generatedRemindersCount,
+      gmailConfigured: gmailReady,
+      emailsSent: 0,
+      emailsSkippedNoAddress: 0,
+      emailErrors: [],
+    });
+  }
 
   let emailsSent = 0;
   let emailsSkippedNoAddress = 0;

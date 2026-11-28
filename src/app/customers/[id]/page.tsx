@@ -5,27 +5,29 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import {
   ArrowLeft,
+  ArrowRight,
   Bike,
-  CalendarPlus,
-  CheckCircle2,
-  Edit3,
+  Check,
+  CircleDashed,
+  Gauge,
   Landmark,
   Mail,
   MapPin,
   MessageCircle,
   MessageSquareText,
+  PencilLine,
   Phone,
   Plus,
   Star,
   Trash2,
-  Wrench,
 } from "lucide-react";
 import { useRideCare } from "@/components/ridecare-provider";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input, Label, Textarea } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Avatar, EmptyState } from "@/components/ui/page";
 import {
   Dialog,
   DialogContent,
@@ -34,14 +36,36 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { computeServiceState } from "@/lib/schedule";
+import { describeService } from "@/lib/service-ui";
 import { REMINDER_TYPE_META, splitBilingualMessage } from "@/lib/templates";
 import {
+  addDays,
   buildWhatsAppUrl,
+  cn,
   formatDisplayDate,
   formatShortDate,
-  nextMonthlyDateForDay,
 } from "@/lib/utils";
 import type { ServiceRecord } from "@/types/ridecare";
+
+function SectionHeading({
+  title,
+  subtitle,
+  action,
+}: {
+  title: string;
+  subtitle?: string;
+  action?: React.ReactNode;
+}) {
+  return (
+    <div className="flex items-start justify-between gap-3">
+      <div>
+        <h2 className="font-display text-xl font-semibold tracking-tight text-ink">{title}</h2>
+        {subtitle && <p className="mt-0.5 text-[13px] text-muted">{subtitle}</p>}
+      </div>
+      {action}
+    </div>
+  );
+}
 
 export default function CustomerDetailPage() {
   const params = useParams<{ id: string }>();
@@ -58,36 +82,39 @@ export default function CustomerDetailPage() {
     advanceLoanEmi,
     closeLoan,
     createQuickReminder,
-    openAddDeliveryForCustomer,
   } = useRideCare();
 
   const customer = useMemo(
     () => db.customers.find((c) => c.id === params.id),
     [db.customers, params.id]
   );
-
-  const scooties = useMemo(
-    () =>
-      db.scooties
-        .filter((s) => s.customer_id === params.id)
-        .sort((a, b) => b.delivery_date.localeCompare(a.delivery_date)),
+  const scooty = useMemo(
+    () => db.scooties.find((s) => s.customer_id === params.id),
     [db.scooties, params.id]
   );
-
-  const loans = useMemo(
-    () => db.loans.filter((l) => l.customer_id === params.id),
+  const services = useMemo(
+    () =>
+      scooty
+        ? db.services.filter((s) => s.scooty_id === scooty.id).sort((a, b) => a.number - b.number)
+        : [],
+    [db.services, scooty]
+  );
+  const loan = useMemo(
+    () => db.loans.find((l) => l.customer_id === params.id && l.status === "active"),
     [db.loans, params.id]
   );
+  const reminders = useMemo(() => {
+    const mine = db.reminders.filter((r) => r.customer_id === params.id);
+    const ahead = mine
+      .filter((r) => r.due_date >= today)
+      .sort((a, b) => a.due_date.localeCompare(b.due_date));
+    const behind = mine
+      .filter((r) => r.due_date < today)
+      .sort((a, b) => b.due_date.localeCompare(a.due_date));
+    return [...ahead, ...behind];
+  }, [db.reminders, params.id, today]);
+  const [showAllHistory, setShowAllHistory] = useState(false);
 
-  const reminders = useMemo(
-    () =>
-      db.reminders
-        .filter((r) => r.customer_id === params.id)
-        .sort((a, b) => b.due_date.localeCompare(a.due_date)),
-    [db.reminders, params.id]
-  );
-
-  // Edit Customer state
   const [editOpen, setEditOpen] = useState(false);
   const [editName, setEditName] = useState("");
   const [editPhone, setEditPhone] = useState("");
@@ -95,31 +122,23 @@ export default function CustomerDetailPage() {
   const [editAddress, setEditAddress] = useState("");
   const [editNotes, setEditNotes] = useState("");
 
-  // Inline notes
-  const [notesDraft, setNotesDraft] = useState<string | null>(null);
-
-  // Complete Service modal
   const [serviceModal, setServiceModal] = useState<ServiceRecord | null>(null);
   const [doneDate, setDoneDate] = useState(today);
   const [kmAtService, setKmAtService] = useState("");
 
-  // Add Loan modal
   const [loanModalOpen, setLoanModalOpen] = useState(false);
-  const [loanCompany, setLoanCompany] = useState("Bajaj Finserv");
-  const [loanRefId, setLoanRefId] = useState("");
-  const [loanEmiDay, setLoanEmiDay] = useState("5");
-  const [loanScootyId, setLoanScootyId] = useState("");
+  const [loanCompany, setLoanCompany] = useState("");
+  const [loanEmiDate, setLoanEmiDate] = useState(addDays(today, 30));
 
-  // Scooty KM inline edit
-  const [editingKmId, setEditingKmId] = useState<string | null>(null);
+  const [editingKm, setEditingKm] = useState(false);
   const [kmInput, setKmInput] = useState("");
 
   if (loading) {
     return (
-      <div className="space-y-4">
-        <Skeleton className="h-8 w-56" />
-        <Skeleton className="h-44 w-full" />
+      <div className="space-y-6">
+        <Skeleton className="h-14 w-72" />
         <Skeleton className="h-64 w-full" />
+        <Skeleton className="h-52 w-full" />
       </div>
     );
   }
@@ -127,15 +146,18 @@ export default function CustomerDetailPage() {
   if (!customer) {
     return (
       <Card>
-        <CardContent className="py-12 text-center space-y-3">
-          <p className="text-base font-semibold text-slate-800">Customer not found</p>
-          <Button asChild variant="outline">
-            <Link href="/customers">
-              <ArrowLeft className="h-4 w-4" />
-              Back to Customers
-            </Link>
-          </Button>
-        </CardContent>
+        <EmptyState
+          title="Customer not found"
+          description="They may have been deleted."
+          action={
+            <Button asChild variant="outline">
+              <Link href="/customers">
+                <ArrowLeft className="h-4 w-4" />
+                Back to customers
+              </Link>
+            </Button>
+          }
+        />
       </Card>
     );
   }
@@ -162,15 +184,15 @@ export default function CustomerDetailPage() {
   };
 
   const handleDeleteCustomer = async () => {
-    if (!window.confirm(`Delete ${customer.name} and all their scooties/services?`)) return;
+    if (!window.confirm(`Delete ${customer.name}, their scooty and all services?`)) return;
     await deleteCustomer(customer.id);
     router.push("/customers");
   };
 
-  const openServiceCompletion = (svc: ServiceRecord, currentKm: number) => {
+  const openServiceCompletion = (svc: ServiceRecord) => {
     setServiceModal(svc);
     setDoneDate(today);
-    setKmAtService(String(Math.max(currentKm, svc.km_target)));
+    setKmAtService(String(Math.max(scooty?.last_km ?? 0, svc.km_target)));
   };
 
   const handleCompleteService = async (e: React.FormEvent) => {
@@ -187,701 +209,494 @@ export default function CustomerDetailPage() {
 
   const handleAddLoan = async (e: React.FormEvent) => {
     e.preventDefault();
-    const emiDay = Math.min(31, Math.max(1, Number(loanEmiDay) || 5));
+    if (!loanEmiDate) return;
     await addLoan({
       customer_id: customer.id,
-      scooty_id: loanScootyId || scooties[0]?.id || null,
-      company: loanCompany,
-      loan_ref_id: loanRefId,
-      emi_day: emiDay,
-      next_emi_date: nextMonthlyDateForDay(today, emiDay),
+      scooty_id: scooty?.id || null,
+      company: loanCompany.trim() || "Finance",
+      loan_ref_id: "",
+      emi_day: Number(loanEmiDate.slice(8, 10)) || 5,
+      next_emi_date: loanEmiDate,
     });
     setLoanModalOpen(false);
-    setLoanRefId("");
+    setLoanCompany("");
   };
 
   const handleQuickMessage = async (type: "booking_link" | "google_review_service") => {
-    const rem = await createQuickReminder(customer.id, type, scooties[0]?.id);
+    const rem = await createQuickReminder(customer.id, type, scooty?.id);
     router.push(`/messages?highlight=${rem.id}`);
   };
 
+  const modalWillCharge =
+    serviceModal && computeServiceState(serviceModal, doneDate).effectiveStatus === "void";
+
   return (
-    <div className="space-y-5">
-      {/* Breadcrumb & Top Actions */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <Button asChild variant="outline" size="icon" className="shrink-0">
+    <div className="space-y-6 sm:space-y-8">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex min-w-0 items-center gap-3.5">
+          <Button asChild variant="outline" size="icon" className="shrink-0 rounded-full">
             <Link href="/customers" aria-label="Back to customers">
               <ArrowLeft className="h-4 w-4" />
             </Link>
           </Button>
+          <Avatar name={customer.name} className="hidden h-12 w-12 text-sm sm:flex" />
           <div className="min-w-0">
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 truncate">
+            <h1 className="truncate font-display text-[1.65rem] font-semibold leading-tight tracking-tight sm:text-[2rem]">
               {customer.name}
             </h1>
-            <p className="text-xs text-slate-500">
+            <p className="text-[13px] text-muted">
               Customer since {formatDisplayDate(customer.created_at)}
             </p>
           </div>
         </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <Button variant="outline" size="sm" onClick={openEditProfile}>
-            <Edit3 className="h-3.5 w-3.5" />
-            Edit
-          </Button>
-          <Button
-            size="sm"
-            onClick={() => openAddDeliveryForCustomer(customer.id)}
-          >
-            <Plus className="h-4 w-4" />
-            Add Scooty
-          </Button>
-        </div>
+        <Button variant="outline" onClick={openEditProfile} className="self-start sm:self-auto">
+          <PencilLine className="h-4 w-4" />
+          Edit details
+        </Button>
       </div>
 
-      {/* Profile + Quick Actions Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        <Card className="lg:col-span-2">
-          <CardHeader className="pb-3">
-            <CardTitle>Profile &amp; Contact</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="grid grid-cols-1 xl:grid-cols-3 gap-3 text-sm">
-              <div className="rounded-lg bg-slate-50 border border-slate-200/80 p-3">
-                <div className="text-[11px] font-semibold uppercase text-slate-400 mb-1">
-                  Phone
-                </div>
-                <div className="font-medium text-slate-900">{customer.phone}</div>
-                <div className="flex items-center gap-2 mt-2">
-                  <a
-                    href={`tel:${customer.phone}`}
-                    className="inline-flex items-center gap-1 text-xs font-medium text-teal-700 hover:underline"
-                  >
-                    <Phone className="h-3 w-3" />
-                    Call
-                  </a>
-                  <a
-                    href={buildWhatsAppUrl(customer.phone, `Hello ${customer.name}, `)}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 hover:underline"
-                  >
-                    <MessageCircle className="h-3 w-3" />
-                    WhatsApp
-                  </a>
-                </div>
-              </div>
-
-              <div className="rounded-lg bg-slate-50 border border-slate-200/80 p-3">
-                <div className="text-[11px] font-semibold uppercase text-slate-400 mb-1">
-                  Email (Auto-Cron)
-                </div>
-                <div className="font-medium text-slate-900 break-all">
-                  {customer.email || "Not provided"}
-                </div>
-                <div className="text-[11px] text-slate-500 mt-1 flex items-center gap-1">
-                  <Mail className="h-3 w-3" />
-                  {customer.email ? "Receives daily auto-emails" : "Skipped by email cron"}
-                </div>
-              </div>
-
-              <div className="rounded-lg bg-slate-50 border border-slate-200/80 p-3">
-                <div className="text-[11px] font-semibold uppercase text-slate-400 mb-1">
-                  Address
-                </div>
-                <div className="text-xs sm:text-sm text-slate-700 flex items-start gap-1">
-                  <MapPin className="h-3.5 w-3.5 text-slate-400 shrink-0 mt-0.5" />
-                  <span>{customer.address || "No address saved"}</span>
-                </div>
-              </div>
-            </div>
-
-            {/* Editable Notes */}
-            <div>
-              <div className="flex items-center justify-between mb-1.5">
-                <Label className="mb-0">Owner Notes</Label>
-                {notesDraft !== null && notesDraft !== customer.notes && (
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    className="h-7 px-2.5 text-xs"
-                    onClick={async () => {
-                      await updateCustomer(customer.id, { notes: notesDraft });
-                      setNotesDraft(null);
-                    }}
-                  >
-                    Save Notes
-                  </Button>
-                )}
-              </div>
-              <Textarea
-                rows={2}
-                value={notesDraft ?? customer.notes}
-                onChange={(e) => setNotesDraft(e.target.value)}
-                placeholder="Customer preferences, slot timing, reminders..."
-                className="min-h-[64px]"
-              />
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* Quick Send & Actions */}
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle>Quick Actions</CardTitle>
-            <CardDescription>Send EN+BN templates or manage record</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-2.5">
-            <Button
-              variant="outline"
-              className="w-full justify-start"
-              onClick={() => handleQuickMessage("booking_link")}
-            >
-              <CalendarPlus className="h-4 w-4 text-teal-700" />
-              Send Booking Link
-            </Button>
-            <Button
-              variant="outline"
-              className="w-full justify-start"
-              onClick={() => handleQuickMessage("google_review_service")}
-            >
-              <Star className="h-4 w-4 text-indigo-600" />
-              Request Google Review
-            </Button>
-            <Button
-              variant="outline"
-              className="w-full justify-start"
-              onClick={() => {
-                setLoanScootyId(scooties[0]?.id || "");
-                setLoanModalOpen(true);
-              }}
-            >
-              <Landmark className="h-4 w-4 text-amber-600" />
-              Add Loan / EMI Schedule
-            </Button>
-            <div className="pt-2 border-t border-slate-100">
-              <Button
-                variant="ghost"
-                size="sm"
-                className="w-full justify-start text-rose-600 hover:bg-rose-50 hover:text-rose-700"
-                onClick={handleDeleteCustomer}
-              >
-                <Trash2 className="h-4 w-4" />
-                Delete Customer
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Scooties & 3-Step Service Timeline */}
-      <section className="space-y-4">
-        <div className="flex items-center justify-between">
-          <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
-            <Bike className="h-5 w-5 text-teal-700" />
-            Scooties &amp; Service Timeline ({scooties.length})
-          </h2>
-        </div>
-
-        {scooties.length === 0 ? (
-          <Card>
-            <CardContent className="py-8 text-center space-y-2">
-              <p className="text-sm text-slate-600">No scooties linked to this customer yet.</p>
-              <Button size="sm" onClick={() => openAddDeliveryForCustomer(customer.id)}>
-                <Plus className="h-4 w-4" />
-                Add Delivery
-              </Button>
-            </CardContent>
-          </Card>
-        ) : (
-          scooties.map((scooty) => {
-            const svcList = db.services
-              .filter((s) => s.scooty_id === scooty.id)
-              .sort((a, b) => a.number - b.number);
-
-            return (
-              <Card key={scooty.id}>
-                <CardHeader className="pb-3 border-b border-slate-100">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                    <div>
-                      <CardTitle className="text-base sm:text-lg">{scooty.model}</CardTitle>
-                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500 mt-1">
-                        <span className="font-mono font-medium text-slate-700">
-                          Reg: {scooty.reg_no || "Pending"}
+      <div className="grid grid-cols-1 gap-5 xl:grid-cols-5 xl:gap-6">
+        <div className="space-y-5 xl:col-span-3 xl:space-y-6">
+          {scooty ? (
+            <Card className="overflow-hidden">
+              <div className="relative overflow-hidden bg-side p-5 text-white sm:p-6">
+                <div className="pointer-events-none absolute -right-10 -top-16 h-48 w-48 rounded-full bg-brand/70 blur-3xl" />
+                <div className="relative flex items-start justify-between gap-4">
+                  <div className="flex min-w-0 items-start gap-3.5">
+                    <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-accent text-side">
+                      <Bike className="h-6 w-6" strokeWidth={2.1} />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="font-display text-2xl font-semibold leading-tight tracking-tight">
+                        {scooty.model}
+                      </div>
+                      <div className="mt-2 flex flex-wrap items-center gap-2">
+                        <span className="rounded-md bg-white px-2.5 py-1 font-mono text-[12.5px] font-bold tracking-wider text-side">
+                          {scooty.reg_no || "REG PENDING"}
                         </span>
-                        <span className="font-mono">
-                          Chassis: {scooty.chassis_no || "—"}
-                        </span>
-                        <span>Delivered: {formatDisplayDate(scooty.delivery_date)}</span>
+                        {scooty.chassis_no && (
+                          <span className="font-mono text-[11px] text-[#9d9cbb]">
+                            {scooty.chassis_no}
+                          </span>
+                        )}
                       </div>
                     </div>
-
-                    {/* Editable Last KM */}
-                    <div className="flex items-center gap-2">
-                      {editingKmId === scooty.id ? (
-                        <div className="flex items-center gap-1.5">
-                          <Input
-                            type="number"
-                            value={kmInput}
-                            onChange={(e) => setKmInput(e.target.value)}
-                            className="h-8 w-24 text-xs"
-                          />
-                          <Button
-                            size="sm"
-                            className="h-8 px-2.5 text-xs"
-                            onClick={async () => {
-                              await updateScootyKm(scooty.id, Number(kmInput) || 0);
-                              setEditingKmId(null);
-                            }}
-                          >
-                            Save
-                          </Button>
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setEditingKmId(scooty.id);
-                            setKmInput(String(scooty.last_km));
-                          }}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100 cursor-pointer"
-                        >
-                          <Wrench className="h-3 w-3 text-slate-500" />
-                          Last KM: {scooty.last_km.toLocaleString("en-IN")} km
-                          <Edit3 className="h-3 w-3 text-slate-400" />
-                        </button>
-                      )}
-                    </div>
                   </div>
-                </CardHeader>
-
-                <CardContent className="p-4">
-                  <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
-                    {svcList.map((svc) => {
-                      const st = computeServiceState(svc, today);
-                      const isCompleted =
-                        st.effectiveStatus === "done" || st.effectiveStatus === "paid";
-
-                      return (
-                        <div
-                          key={svc.id}
-                          className={`rounded-xl border p-3.5 flex flex-col justify-between gap-3 ${
-                            st.effectiveStatus === "done"
-                              ? "border-emerald-200 bg-emerald-50/40"
-                              : st.effectiveStatus === "paid"
-                              ? "border-slate-200 bg-slate-50"
-                              : st.effectiveStatus === "void"
-                              ? "border-rose-200 bg-rose-50/50"
-                              : st.effectiveStatus === "grace" || st.effectiveStatus === "due_today"
-                              ? "border-amber-200 bg-amber-50/50"
-                              : "border-slate-200 bg-white"
-                          }`}
+                </div>
+                <div className="relative mt-5 grid grid-cols-2 gap-3">
+                  <div className="rounded-2xl bg-white/[0.07] px-4 py-3 ring-1 ring-inset ring-white/10">
+                    <div className="text-[10.5px] font-bold uppercase tracking-[0.12em] text-[#9d9cbb]">
+                      Delivered
+                    </div>
+                    <div className="mt-1 text-sm font-bold">{formatDisplayDate(scooty.delivery_date)}</div>
+                  </div>
+                  <div className="rounded-2xl bg-white/[0.07] px-4 py-3 ring-1 ring-inset ring-white/10">
+                    <div className="text-[10.5px] font-bold uppercase tracking-[0.12em] text-[#9d9cbb]">
+                      Odometer
+                    </div>
+                    {editingKm ? (
+                      <form
+                        className="mt-1 flex items-center gap-1.5"
+                        onSubmit={async (e) => {
+                          e.preventDefault();
+                          await updateScootyKm(scooty.id, Number(kmInput) || 0);
+                          setEditingKm(false);
+                        }}
+                      >
+                        <input
+                          autoFocus
+                          type="number"
+                          inputMode="numeric"
+                          value={kmInput}
+                          onChange={(e) => setKmInput(e.target.value)}
+                          className="h-7 w-20 rounded-md bg-white px-2 text-sm font-bold text-ink focus:outline-none"
+                        />
+                        <button
+                          type="submit"
+                          className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-md bg-accent text-side"
+                          aria-label="Save odometer"
                         >
-                          <div className="space-y-1.5">
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="text-sm font-bold text-slate-900">
-                                Service #{svc.number}
-                              </span>
-                              {st.effectiveStatus === "done" && (
-                                <Badge variant="emerald">Done · Free</Badge>
-                              )}
-                              {st.effectiveStatus === "paid" && (
-                                <Badge variant="slate">Paid · ₹{svc.charge || 100}</Badge>
-                              )}
-                              {st.effectiveStatus === "void" && (
-                                <Badge variant="rose">Void · ₹100</Badge>
-                              )}
-                              {st.effectiveStatus === "grace" && (
-                                <Badge variant="amber">Grace · {st.graceDaysLeft}d left</Badge>
-                              )}
-                              {st.effectiveStatus === "due_today" && (
-                                <Badge variant="amber">Due Today</Badge>
-                              )}
-                              {st.effectiveStatus === "upcoming" && (
-                                <Badge variant="teal">Upcoming</Badge>
-                              )}
-                            </div>
+                          <Check className="h-4 w-4" />
+                        </button>
+                      </form>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setKmInput(String(scooty.last_km));
+                          setEditingKm(true);
+                        }}
+                        className="mt-1 flex cursor-pointer items-center gap-1.5 text-sm font-bold hover:text-accent"
+                      >
+                        <Gauge className="h-3.5 w-3.5" />
+                        {scooty.last_km.toLocaleString("en-IN")} km
+                        <PencilLine className="h-3 w-3 opacity-60" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
 
-                            <div className="text-xs text-slate-600 space-y-0.5 tabular-nums">
-                              <div>
-                                Due: <span className="font-medium">{formatDisplayDate(svc.due_date)}</span>
-                              </div>
-                              <div>
-                                Target: <span className="font-medium">{svc.km_target} km</span> (or{" "}
-                                {svc.number} mo)
-                              </div>
-                              {!isCompleted && (
-                                <div className="text-slate-500">
-                                  Grace ends: {formatShortDate(st.graceEndDate)}
-                                </div>
+              <div className="p-5 sm:p-6">
+                <SectionHeading
+                  title="Free services"
+                  subtitle="1, 2 and 3 months after delivery · 10-day grace · ₹100 after that"
+                />
+                <ol className="mt-5 space-y-3">
+                  {services.map((svc) => {
+                    const d = describeService(svc, today);
+                    const settled = svc.status === "done" || svc.status === "paid";
+                    return (
+                      <li
+                        key={svc.id}
+                        className={cn(
+                          "rounded-2xl border p-4 sm:p-5",
+                          d.state.effectiveStatus === "void"
+                            ? "border-rose-200 bg-rose-50/50"
+                            : d.state.effectiveStatus === "due_today" ||
+                              d.state.effectiveStatus === "grace"
+                            ? "border-amber-300/70 bg-accent-soft/60"
+                            : "border-line bg-surface-2/60"
+                        )}
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
+                          <div className="flex items-center gap-3.5">
+                            <div
+                              className={cn(
+                                "flex h-10 w-10 shrink-0 items-center justify-center rounded-full font-display text-lg font-semibold",
+                                settled
+                                  ? "bg-emerald-600 text-white"
+                                  : "bg-surface text-ink ring-1 ring-inset ring-line-strong"
                               )}
-                              {isCompleted && svc.done_date && (
-                                <div className="text-emerald-800 font-medium pt-0.5">
-                                  Completed {formatDisplayDate(svc.done_date)}
-                                  {svc.km_at_service ? ` at ${svc.km_at_service} km` : ""}
+                            >
+                              {settled ? <Check className="h-5 w-5" /> : svc.number}
+                            </div>
+                            <div>
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="text-[15px] font-bold">Service {svc.number}</span>
+                                <Badge variant={d.variant}>{d.label}</Badge>
+                              </div>
+                              <div className="mt-1 text-[13px] text-muted">
+                                {settled && svc.done_date
+                                  ? `Done ${formatDisplayDate(svc.done_date)} at ${(svc.km_at_service ?? 0).toLocaleString("en-IN")} km`
+                                  : `Due ${formatDisplayDate(svc.due_date)} · ${svc.km_target.toLocaleString("en-IN")} km`}
+                              </div>
+                              {!settled && (
+                                <div className="mt-0.5 text-xs text-faint">
+                                  Grace ends {formatDisplayDate(d.state.graceEndDate)}
                                 </div>
                               )}
                             </div>
                           </div>
-
-                          {!isCompleted && (
+                          {!settled && (
                             <Button
                               size="sm"
-                              variant={st.effectiveStatus === "void" ? "destructive" : "default"}
-                              className="w-full"
-                              onClick={() => openServiceCompletion(svc, scooty.last_km)}
+                              variant={d.state.effectiveStatus === "upcoming" ? "outline" : "default"}
+                              onClick={() => openServiceCompletion(svc)}
                             >
-                              <CheckCircle2 className="h-3.5 w-3.5" />
-                              {st.effectiveStatus === "void"
-                                ? "Mark Paid (₹100)"
-                                : "Mark Service Done"}
+                              <Check className="h-4 w-4" />
+                              {d.state.effectiveStatus === "void" ? "Mark paid ₹100" : "Mark done"}
                             </Button>
                           )}
                         </div>
-                      );
-                    })}
-                  </div>
-                </CardContent>
-              </Card>
-            );
-          })
-        )}
-      </section>
-
-      {/* Loans & Message History */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        {/* Loans */}
-        <Card>
-          <CardHeader className="pb-3 border-b border-slate-100 flex flex-row items-center justify-between">
-            <div>
-              <CardTitle className="flex items-center gap-2">
-                <Landmark className="h-4 w-4 text-amber-600" />
-                Loans &amp; EMI Dates ({loans.length})
-              </CardTitle>
-              <CardDescription>Tracks EMI date reminders only</CardDescription>
-            </div>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                setLoanScootyId(scooties[0]?.id || "");
-                setLoanModalOpen(true);
-              }}
-            >
-              <Plus className="h-3.5 w-3.5" />
-              Add Loan
-            </Button>
-          </CardHeader>
-          <CardContent className="p-4">
-            {loans.length === 0 ? (
-              <p className="text-xs text-slate-500 py-4 text-center">
-                No loan tracked for this customer.
-              </p>
-            ) : (
-              <div className="space-y-3">
-                {loans.map((loan) => (
-                  <div
-                    key={loan.id}
-                    className="rounded-xl border border-slate-200 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                  >
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className="text-sm font-semibold text-slate-900">
-                          {loan.company}
-                        </span>
-                        <Badge variant={loan.status === "active" ? "amber" : "slate"}>
-                          {loan.status === "active" ? "Active" : "Closed"}
-                        </Badge>
-                      </div>
-                      <div className="text-xs text-slate-500 mt-0.5 space-x-2">
-                        {loan.loan_ref_id && <span>Ref: {loan.loan_ref_id}</span>}
-                        <span>EMI Day: {loan.emi_day}</span>
-                        <span>· Next: {formatDisplayDate(loan.next_emi_date)}</span>
-                      </div>
-                    </div>
-
-                    {loan.status === "active" && (
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => advanceLoanEmi(loan.id)}
-                        >
-                          Next Month
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => closeLoan(loan.id)}
-                        >
-                          Close
-                        </Button>
-                      </div>
-                    )}
-                  </div>
-                ))}
+                      </li>
+                    );
+                  })}
+                </ol>
               </div>
-            )}
-          </CardContent>
-        </Card>
+            </Card>
+          ) : (
+            <Card>
+              <EmptyState title="No scooty on file" description="This customer has no delivery yet." />
+            </Card>
+          )}
+        </div>
 
-        {/* Message History */}
-        <Card>
-          <CardHeader className="pb-3 border-b border-slate-100 flex flex-row items-center justify-between">
-            <div>
-              <CardTitle className="flex items-center gap-2">
-                <MessageSquareText className="h-4 w-4 text-teal-700" />
-                Message History ({reminders.length})
-              </CardTitle>
-              <CardDescription>Pending, sent, and skipped reminders</CardDescription>
-            </div>
-            <Link
-              href="/messages"
-              className="text-xs font-semibold text-teal-700 hover:underline"
-            >
-              Open Messages
-            </Link>
-          </CardHeader>
-          <CardContent className="p-4">
-            {reminders.length === 0 ? (
-              <p className="text-xs text-slate-500 py-4 text-center">
-                No reminders generated yet.
-              </p>
-            ) : (
-              <div className="space-y-2.5 max-h-[340px] overflow-y-auto pr-1">
-                {reminders.map((rem) => {
-                  const meta = REMINDER_TYPE_META[rem.type];
-                  const { en } = splitBilingualMessage(rem.message_text);
-                  return (
-                    <Link
-                      key={rem.id}
-                      href={`/messages?highlight=${rem.id}`}
-                      className="block rounded-lg border border-slate-200 p-3 hover:bg-slate-50 transition-colors"
+        <div className="space-y-5 xl:col-span-2 xl:space-y-6">
+          <Card className="p-5 sm:p-6">
+            <SectionHeading title="Contact" />
+            <dl className="mt-4 space-y-4">
+              <div className="flex items-start gap-3.5">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand-soft text-brand">
+                  <Phone className="h-4 w-4" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <dt className="text-[11px] font-bold uppercase tracking-[0.12em] text-muted">Phone</dt>
+                  <dd className="mt-0.5 text-[15px] font-bold">{customer.phone}</dd>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    <a
+                      href={`tel:${customer.phone.replace(/[^\d+]/g, "")}`}
+                      className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-3 text-xs font-semibold hover:bg-surface-2"
                     >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <Badge variant={meta?.tone || "default"}>
-                            {meta?.shortLabel || rem.type}
-                          </Badge>
-                          <Badge
-                            variant={
-                              rem.status === "sent"
-                                ? "emerald"
-                                : rem.status === "skipped"
-                                ? "slate"
-                                : "amber"
-                            }
-                          >
-                            {rem.status === "sent" && rem.channel
-                              ? `sent · ${rem.channel}`
-                              : rem.status}
-                          </Badge>
-                        </div>
-                        <span className="text-[11px] text-slate-400 tabular-nums shrink-0">
-                          {formatShortDate(rem.due_date)}
-                        </span>
-                      </div>
-                      <p className="text-xs text-slate-600 mt-1.5 line-clamp-2">{en}</p>
-                    </Link>
-                  );
-                })}
+                      <Phone className="h-3.5 w-3.5" />
+                      Call
+                    </a>
+                    <a
+                      href={buildWhatsAppUrl(customer.phone, `Hello ${customer.name},`)}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-emerald-600 px-3 text-xs font-semibold text-white hover:bg-emerald-700"
+                    >
+                      <MessageCircle className="h-3.5 w-3.5" />
+                      WhatsApp
+                    </a>
+                  </div>
+                </div>
+              </div>
+              <div className="flex items-start gap-3.5">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand-soft text-brand">
+                  <Mail className="h-4 w-4" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <dt className="text-[11px] font-bold uppercase tracking-[0.12em] text-muted">Email</dt>
+                  <dd className="mt-0.5 break-all text-sm font-semibold">
+                    {customer.email || <span className="font-normal text-faint">Not provided</span>}
+                  </dd>
+                </div>
+              </div>
+              {customer.address && (
+                <div className="flex items-start gap-3.5">
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand-soft text-brand">
+                    <MapPin className="h-4 w-4" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <dt className="text-[11px] font-bold uppercase tracking-[0.12em] text-muted">Address</dt>
+                    <dd className="mt-0.5 text-sm font-semibold leading-relaxed">{customer.address}</dd>
+                  </div>
+                </div>
+              )}
+            </dl>
+            {customer.notes && (
+              <p className="mt-5 rounded-xl bg-accent-soft px-4 py-3 text-[13px] leading-relaxed text-accent-ink">
+                {customer.notes}
+              </p>
+            )}
+            <div className="mt-5 grid grid-cols-1 gap-2 border-t border-line pt-5 sm:grid-cols-2 xl:grid-cols-1">
+              <Button variant="secondary" size="sm" onClick={() => handleQuickMessage("booking_link")}>
+                <MessageSquareText className="h-4 w-4" />
+                Send booking link
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => handleQuickMessage("google_review_service")}
+              >
+                <Star className="h-4 w-4" />
+                Ask for Google review
+              </Button>
+            </div>
+          </Card>
+
+          <Card className="p-5 sm:p-6">
+            <SectionHeading
+              title="Loan EMI"
+              subtitle={loan ? undefined : "No active loan"}
+              action={
+                !loan ? (
+                  <Button size="sm" variant="outline" onClick={() => setLoanModalOpen(true)}>
+                    <Plus className="h-4 w-4" />
+                    Add
+                  </Button>
+                ) : undefined
+              }
+            />
+            {loan && (
+              <div className="mt-4">
+                <div className="flex items-center gap-3.5">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent-ink">
+                    <Landmark className="h-[18px] w-[18px]" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="truncate text-[15px] font-bold">{loan.company}</div>
+                    <div className="text-[13px] text-muted">
+                      Next EMI{" "}
+                      <span className="font-bold text-ink">{formatDisplayDate(loan.next_emi_date)}</span>
+                    </div>
+                  </div>
+                </div>
+                <div className="mt-4 flex flex-wrap gap-2">
+                  <Button size="sm" variant="outline" onClick={() => advanceLoanEmi(loan.id)}>
+                    <ArrowRight className="h-4 w-4" />
+                    EMI paid, next month
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={() => closeLoan(loan.id)}>
+                    Close loan
+                  </Button>
+                </div>
               </div>
             )}
-          </CardContent>
-        </Card>
+          </Card>
+        </div>
       </div>
 
-      {/* Edit Profile Dialog */}
+      <Card className="overflow-hidden">
+        <div className="p-5 sm:p-6">
+          <SectionHeading
+            title="Message history"
+            subtitle={`${reminders.length} messages scheduled or sent for ${customer.name.split(" ")[0]}`}
+            action={
+              <Button asChild variant="ghost" size="sm" className="hidden sm:inline-flex">
+                <Link href="/messages">
+                  Open messages
+                  <ArrowRight className="h-4 w-4" />
+                </Link>
+              </Button>
+            }
+          />
+        </div>
+        {reminders.length === 0 ? (
+          <EmptyState icon={<CircleDashed className="h-5 w-5" />} title="No messages yet" />
+        ) : (
+          <ul className="divide-y divide-line border-t border-line">
+            {(showAllHistory ? reminders : reminders.slice(0, 6)).map((rem) => {
+              const meta = REMINDER_TYPE_META[rem.type];
+              const { en } = splitBilingualMessage(rem.message_text);
+              const future = rem.due_date > today;
+              return (
+                <li key={rem.id}>
+                  <Link
+                    href={`/messages?highlight=${rem.id}`}
+                    className="flex items-start gap-4 px-5 py-4 transition-colors hover:bg-surface-2 sm:px-6"
+                  >
+                    <div className="w-14 shrink-0 text-center">
+                      <div className="font-display text-xl font-semibold leading-none tabular-nums">
+                        {Number(rem.due_date.slice(8, 10))}
+                      </div>
+                      <div className="mt-1 text-[10.5px] font-bold uppercase tracking-wider text-muted">
+                        {formatShortDate(rem.due_date).replace(/^\d+\s/, "")}
+                      </div>
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Badge variant={meta.tone}>{meta.label}</Badge>
+                        {rem.status === "sent" && <Badge variant="emerald">Sent</Badge>}
+                        {rem.status === "skipped" && <Badge variant="slate">Skipped</Badge>}
+                        {rem.status === "pending" && future && <Badge variant="outline">Scheduled</Badge>}
+                        {rem.status === "pending" && !future && <Badge variant="amber">To send</Badge>}
+                      </div>
+                      <p className="mt-1.5 line-clamp-2 text-[13px] leading-relaxed text-ink-2">{en}</p>
+                    </div>
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        {reminders.length > 6 && (
+          <button
+            type="button"
+            onClick={() => setShowAllHistory((v) => !v)}
+            className="w-full cursor-pointer border-t border-line py-3.5 text-[13px] font-bold text-brand hover:bg-surface-2"
+          >
+            {showAllHistory ? "Show fewer" : `Show all ${reminders.length}`}
+          </button>
+        )}
+      </Card>
+
+      <div className="flex justify-center pb-2">
+        <button
+          type="button"
+          onClick={handleDeleteCustomer}
+          className="inline-flex cursor-pointer items-center gap-2 rounded-xl px-4 py-2 text-[13px] font-semibold text-rose-700 hover:bg-rose-50"
+        >
+          <Trash2 className="h-4 w-4" />
+          Delete customer
+        </button>
+      </div>
+
       <Dialog open={editOpen} onOpenChange={setEditOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Edit Customer Profile</DialogTitle>
+            <DialogTitle>Edit details</DialogTitle>
+            <DialogDescription>Changes sync to every device.</DialogDescription>
           </DialogHeader>
-          <form onSubmit={handleSaveProfile} className="space-y-3">
+          <form onSubmit={handleSaveProfile} className="space-y-4">
             <div>
-              <Label htmlFor="ep-name">Full Name</Label>
-              <Input
-                id="ep-name"
-                required
-                value={editName}
-                onChange={(e) => setEditName(e.target.value)}
-              />
+              <Label htmlFor="e-name">Full name</Label>
+              <Input id="e-name" value={editName} onChange={(e) => setEditName(e.target.value)} required />
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
-                <Label htmlFor="ep-phone">Phone</Label>
-                <Input
-                  id="ep-phone"
-                  required
-                  value={editPhone}
-                  onChange={(e) => setEditPhone(e.target.value)}
-                />
+                <Label htmlFor="e-phone">Phone</Label>
+                <Input id="e-phone" value={editPhone} onChange={(e) => setEditPhone(e.target.value)} required />
               </div>
               <div>
-                <Label htmlFor="ep-email">Email</Label>
-                <Input
-                  id="ep-email"
-                  type="email"
-                  value={editEmail}
-                  onChange={(e) => setEditEmail(e.target.value)}
-                />
+                <Label htmlFor="e-email">Email</Label>
+                <Input id="e-email" type="email" value={editEmail} onChange={(e) => setEditEmail(e.target.value)} />
               </div>
             </div>
             <div>
-              <Label htmlFor="ep-addr">Address</Label>
-              <Input
-                id="ep-addr"
-                value={editAddress}
-                onChange={(e) => setEditAddress(e.target.value)}
-              />
+              <Label htmlFor="e-address">Address</Label>
+              <Input id="e-address" value={editAddress} onChange={(e) => setEditAddress(e.target.value)} />
             </div>
             <div>
-              <Label htmlFor="ep-notes">Notes</Label>
-              <Textarea
-                id="ep-notes"
-                value={editNotes}
-                onChange={(e) => setEditNotes(e.target.value)}
-              />
+              <Label htmlFor="e-notes">Notes</Label>
+              <Textarea id="e-notes" rows={3} value={editNotes} onChange={(e) => setEditNotes(e.target.value)} />
             </div>
-            <div className="flex justify-end gap-2 pt-2">
-              <Button type="button" variant="outline" onClick={() => setEditOpen(false)}>
+            <div className="flex justify-end gap-2.5">
+              <Button type="button" variant="ghost" onClick={() => setEditOpen(false)}>
                 Cancel
               </Button>
-              <Button type="submit">Save Changes</Button>
+              <Button type="submit">Save</Button>
             </div>
           </form>
         </DialogContent>
       </Dialog>
 
-      {/* Complete Service Modal */}
-      <Dialog
-        open={Boolean(serviceModal)}
-        onOpenChange={(open) => !open && setServiceModal(null)}
-      >
-        <DialogContent className="max-w-md">
+      <Dialog open={Boolean(serviceModal)} onOpenChange={(o) => !o && setServiceModal(null)}>
+        <DialogContent>
           <DialogHeader>
-            <DialogTitle>
-              Complete Service #{serviceModal?.number}
-            </DialogTitle>
+            <DialogTitle>Service {serviceModal?.number} visit</DialogTitle>
             <DialogDescription>
-              Records service date and odometer KM. Auto-schedules feedback and review reminders.
+              Feedback and Google review messages are scheduled automatically.
             </DialogDescription>
           </DialogHeader>
-          {serviceModal && (
-            <form onSubmit={handleCompleteService} className="space-y-4">
-              {computeServiceState(serviceModal, doneDate).effectiveStatus === "void" && (
-                <div className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800">
-                  10-day grace period ended on{" "}
-                  {formatDisplayDate(
-                    computeServiceState(serviceModal, doneDate).graceEndDate
-                  )}
-                  . This service will be marked <strong>Paid (₹100)</strong>.
-                </div>
-              )}
+          <form onSubmit={handleCompleteService} className="space-y-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
-                <Label htmlFor="svc-done-date">Service Date</Label>
-                <Input
-                  id="svc-done-date"
-                  type="date"
-                  required
-                  value={doneDate}
-                  onChange={(e) => setDoneDate(e.target.value)}
-                />
+                <Label htmlFor="s-date">Service date</Label>
+                <Input id="s-date" type="date" value={doneDate} onChange={(e) => setDoneDate(e.target.value)} required />
               </div>
               <div>
-                <Label htmlFor="svc-km">Odometer Reading (km)</Label>
-                <Input
-                  id="svc-km"
-                  type="number"
-                  min={0}
-                  required
-                  value={kmAtService}
-                  onChange={(e) => setKmAtService(e.target.value)}
-                />
+                <Label htmlFor="s-km">Odometer (km)</Label>
+                <Input id="s-km" type="number" inputMode="numeric" value={kmAtService} onChange={(e) => setKmAtService(e.target.value)} required />
               </div>
-              <div className="flex justify-end gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setServiceModal(null)}
-                >
-                  Cancel
-                </Button>
-                <Button type="submit">
-                  <CheckCircle2 className="h-4 w-4" />
-                  Confirm Completion
-                </Button>
-              </div>
-            </form>
-          )}
+            </div>
+            {modalWillCharge && (
+              <p className="rounded-xl bg-rose-50 px-4 py-3 text-[13px] font-semibold text-rose-700">
+                The grace period is over, so this visit is recorded as paid (₹100).
+              </p>
+            )}
+            <div className="flex justify-end gap-2.5">
+              <Button type="button" variant="ghost" onClick={() => setServiceModal(null)}>
+                Cancel
+              </Button>
+              <Button type="submit">Save visit</Button>
+            </div>
+          </form>
         </DialogContent>
       </Dialog>
 
-      {/* Add Loan Modal */}
       <Dialog open={loanModalOpen} onOpenChange={setLoanModalOpen}>
-        <DialogContent className="max-w-md">
+        <DialogContent>
           <DialogHeader>
-            <DialogTitle>Add Loan EMI Schedule</DialogTitle>
-            <DialogDescription>
-              Tracks EMI date reminders (3d before, 1d before, on date).
-            </DialogDescription>
+            <DialogTitle>Add loan EMI</DialogTitle>
+            <DialogDescription>Reminders go out 3 days, 1 day and on the EMI date.</DialogDescription>
           </DialogHeader>
-          <form onSubmit={handleAddLoan} className="space-y-3">
-            {scooties.length > 0 && (
-              <div>
-                <Label htmlFor="ln-scooty">Scooty</Label>
-                <select
-                  id="ln-scooty"
-                  value={loanScootyId}
-                  onChange={(e) => setLoanScootyId(e.target.value)}
-                  className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm"
-                >
-                  {scooties.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.model} ({s.reg_no || "Pending"})
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
+          <form onSubmit={handleAddLoan} className="space-y-4">
             <div>
-              <Label htmlFor="ln-comp">Finance Company *</Label>
-              <Input
-                id="ln-comp"
-                required
-                value={loanCompany}
-                onChange={(e) => setLoanCompany(e.target.value)}
-              />
+              <Label htmlFor="l-company">Finance company</Label>
+              <Input id="l-company" value={loanCompany} onChange={(e) => setLoanCompany(e.target.value)} placeholder="e.g. Bajaj Finserv" />
             </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <Label htmlFor="ln-ref">Loan Ref ID</Label>
-                <Input
-                  id="ln-ref"
-                  value={loanRefId}
-                  onChange={(e) => setLoanRefId(e.target.value)}
-                  placeholder="Optional"
-                />
-              </div>
-              <div>
-                <Label htmlFor="ln-day">EMI Day (1–31)</Label>
-                <Input
-                  id="ln-day"
-                  type="number"
-                  min={1}
-                  max={31}
-                  required
-                  value={loanEmiDay}
-                  onChange={(e) => setLoanEmiDay(e.target.value)}
-                />
-              </div>
+            <div>
+              <Label htmlFor="l-date">Next EMI date</Label>
+              <Input id="l-date" type="date" value={loanEmiDate} onChange={(e) => setLoanEmiDate(e.target.value)} required />
             </div>
-            <div className="flex justify-end gap-2 pt-2">
-              <Button type="button" variant="outline" onClick={() => setLoanModalOpen(false)}>
+            <div className="flex justify-end gap-2.5">
+              <Button type="button" variant="ghost" onClick={() => setLoanModalOpen(false)}>
                 Cancel
               </Button>
-              <Button type="submit">Add Loan</Button>
+              <Button type="submit">Add loan</Button>
             </div>
           </form>
         </DialogContent>

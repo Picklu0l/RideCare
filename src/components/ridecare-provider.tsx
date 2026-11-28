@@ -5,7 +5,6 @@ import React, {
   useCallback,
   useContext,
   useEffect,
-  useMemo,
   useRef,
   useState,
 } from "react";
@@ -13,16 +12,14 @@ import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import {
   computeServiceState,
-  generateDeliveryReminders,
-  generateLoanReminders,
   generateScootyServices,
-  generateServiceCompletedReminders,
+  runDailyMaintenance,
+  type MaintenanceResult,
 } from "@/lib/schedule";
 import { DEFAULT_TEMPLATES, renderBilingualMessage } from "@/lib/templates";
 import {
   addMonthsSafe,
   generateUuid,
-  nextMonthlyDateForDay,
   todayISO,
 } from "@/lib/utils";
 import type {
@@ -71,13 +68,7 @@ interface RideCareContextValue {
   notify: (toast: Omit<ToastMessage, "id">) => void;
   refresh: () => Promise<void>;
   addDelivery: (input: AddDeliveryInput) => Promise<{ customerId: string; scootyId: string }>;
-  addCustomer: (input: {
-    name: string;
-    phone: string;
-    email?: string;
-    address?: string;
-    notes?: string;
-  }) => Promise<Customer>;
+  runAutoCheck: () => Promise<void>;
   updateCustomer: (
     id: string,
     patch: Partial<Pick<Customer, "name" | "phone" | "email" | "address" | "notes">>
@@ -128,8 +119,7 @@ interface RideCareContextValue {
   resetDemoData: () => Promise<void>;
   addDeliveryOpen: boolean;
   setAddDeliveryOpen: (open: boolean) => void;
-  preselectedCustomerId: string | undefined;
-  openAddDeliveryForCustomer: (customerId?: string) => void;
+  openAddDelivery: () => void;
 }
 
 const EMPTY_DB: RideCareDatabase = {
@@ -162,16 +152,14 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
   const [syncing, setSyncing] = useState(false);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [addDeliveryOpen, setAddDeliveryOpen] = useState(false);
-  const [preselectedCustomerId, setPreselectedCustomerId] = useState<string | undefined>(
-    undefined
-  );
 
   const dbRef = useRef(db);
   useEffect(() => {
     dbRef.current = db;
   }, [db]);
 
-  const today = useMemo(() => todayISO(), []);
+  const [today, setToday] = useState(() => todayISO());
+  const lastCheckRef = useRef<string>("");
 
   const dismissToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
@@ -268,16 +256,36 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  const runAutoCheck = useCallback(async () => {
+    const date = todayISO();
+    lastCheckRef.current = date;
+    setToday(date);
+    try {
+      await fetch("/api/cron/daily?scope=maintenance", { method: "POST" });
+    } catch {
+      // Auto-check is best effort; the next load or the daily cron retries.
+    }
+  }, []);
+
   // Initial load + focus refetch + realtime subscription / broadcast channel
   useEffect(() => {
-    void Promise.resolve().then(() => fetchDatabase(false));
+    void Promise.resolve().then(async () => {
+      await runAutoCheck();
+      await fetchDatabase(false);
+    });
 
+    const syncOnReturn = async () => {
+      if (lastCheckRef.current !== todayISO()) {
+        await runAutoCheck();
+      }
+      await fetchDatabase(true);
+    };
     const onFocus = () => {
-      fetchDatabase(true);
+      void syncOnReturn();
     };
     const onVisibility = () => {
       if (document.visibilityState === "visible") {
-        fetchDatabase(true);
+        void syncOnReturn();
       }
     };
 
@@ -314,11 +322,26 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
       document.removeEventListener("visibilitychange", onVisibility);
       cleanupRealtime();
     };
-  }, [fetchDatabase, supabaseMode]);
+  }, [fetchDatabase, runAutoCheck, supabaseMode]);
 
-  const openAddDeliveryForCustomer = useCallback((customerId?: string) => {
-    setPreselectedCustomerId(customerId);
+  const openAddDelivery = useCallback(() => {
     setAddDeliveryOpen(true);
+  }, []);
+
+  const pushMaintenanceToSupabase = useCallback(async (result: MaintenanceResult) => {
+    const supabase = createSupabaseBrowserClient();
+    for (const id of result.voidedServiceIds) {
+      await supabase.from("services").update({ status: "void", charge: 100 }).eq("id", id);
+    }
+    for (const loan of result.rolledLoans) {
+      await supabase.from("loans").update({ next_emi_date: loan.next_emi_date }).eq("id", loan.id);
+    }
+    if (result.removedReminderIds.length > 0) {
+      await supabase.from("reminders").delete().in("id", result.removedReminderIds);
+    }
+    if (result.addedReminders.length > 0) {
+      await supabase.from("reminders").insert(result.addedReminders);
+    }
   }, []);
 
   const addDelivery = useCallback(
@@ -326,132 +349,53 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
       const current = dbRef.current;
       const nowIso = new Date().toISOString();
 
-      let customer: Customer;
-      let isNewCustomer = false;
-
-      if (input.mode === "existing" && input.existingCustomerId) {
-        const found = current.customers.find((c) => c.id === input.existingCustomerId);
-        if (!found) throw new Error("Selected customer not found.");
-        customer = found;
-      } else {
-        isNewCustomer = true;
-        customer = {
-          id: generateUuid(),
-          name: (input.name || "").trim(),
-          phone: (input.phone || "").trim(),
-          email: input.email?.trim() || null,
-          address: input.address?.trim() || null,
-          notes: input.customerNotes?.trim() || "",
-          created_at: nowIso,
-        };
-      }
+      const customer: Customer = {
+        id: generateUuid(),
+        name: input.name.trim(),
+        phone: input.phone.trim(),
+        email: input.email?.trim() || null,
+        address: null,
+        notes: "",
+        created_at: nowIso,
+      };
 
       const scooty: Scooty = {
         id: generateUuid(),
         customer_id: customer.id,
         model: input.model.trim(),
-        reg_no: input.reg_no.trim().toUpperCase(),
-        chassis_no: input.chassis_no.trim().toUpperCase(),
+        reg_no: (input.reg_no || "").trim().toUpperCase(),
+        chassis_no: (input.chassis_no || "").trim().toUpperCase(),
         delivery_date: input.delivery_date,
-        last_km: Number(input.last_km) || 0,
-        notes: input.scootyNotes?.trim() || "",
+        last_km: 0,
+        notes: "",
         created_at: nowIso,
       };
 
       const newServices = generateScootyServices(scooty.id, scooty.delivery_date);
 
       let newLoan: Loan | null = null;
-      if (input.hasLoan && input.loanCompany?.trim()) {
-        const emiDay = Math.min(31, Math.max(1, Number(input.emiDay) || 5));
-        const nextEmi =
-          input.nextEmiDate || nextMonthlyDateForDay(scooty.delivery_date, emiDay);
+      if (input.hasLoan && input.nextEmiDate) {
         newLoan = {
           id: generateUuid(),
           customer_id: customer.id,
           scooty_id: scooty.id,
-          company: input.loanCompany.trim(),
-          loan_ref_id: input.loanRefId?.trim() || "",
-          emi_day: emiDay,
-          next_emi_date: nextEmi,
+          company: input.loanCompany?.trim() || "Finance",
+          loan_ref_id: "",
+          emi_day: Number(input.nextEmiDate.slice(8, 10)) || 5,
+          next_emi_date: input.nextEmiDate,
           status: "active",
           created_at: nowIso,
         };
       }
 
-      const newReminders = generateDeliveryReminders({
-        customer,
-        scooty,
-        services: newServices,
-        loan: newLoan,
-        templates: current.templates,
-        settings: current.settings,
-      });
-
-      const optimisticDb: RideCareDatabase = {
+      const candidate: RideCareDatabase = {
         ...current,
-        customers: isNewCustomer ? [customer, ...current.customers] : current.customers,
+        customers: [customer, ...current.customers],
         scooties: [scooty, ...current.scooties],
         services: [...current.services, ...newServices],
         loans: newLoan ? [newLoan, ...current.loans] : current.loans,
-        reminders: [...newReminders, ...current.reminders],
       };
-
-      if (!supabaseMode) {
-        await persistLocalDb(optimisticDb);
-      } else {
-        setDb(optimisticDb);
-        const supabase = createSupabaseBrowserClient();
-        if (isNewCustomer) {
-          const { error } = await supabase.from("customers").insert(customer);
-          if (error) throw error;
-        }
-        const { error: scErr } = await supabase.from("scooties").insert(scooty);
-        if (scErr) throw scErr;
-        const { error: svErr } = await supabase.from("services").insert(newServices);
-        if (svErr) throw svErr;
-        if (newLoan) {
-          const { error: lnErr } = await supabase.from("loans").insert(newLoan);
-          if (lnErr) throw lnErr;
-        }
-        if (newReminders.length > 0) {
-          const { error: rmErr } = await supabase.from("reminders").insert(newReminders);
-          if (rmErr) throw rmErr;
-        }
-      }
-
-      notify({
-        title: "Delivery added",
-        description: `${scooty.model} for ${customer.name} · 3 services & ${newReminders.length} reminders scheduled.`,
-        variant: "success",
-      });
-
-      return { customerId: customer.id, scootyId: scooty.id };
-    },
-    [notify, persistLocalDb, supabaseMode]
-  );
-
-  const addCustomer = useCallback(
-    async (input: {
-      name: string;
-      phone: string;
-      email?: string;
-      address?: string;
-      notes?: string;
-    }) => {
-      const current = dbRef.current;
-      const customer: Customer = {
-        id: generateUuid(),
-        name: input.name.trim(),
-        phone: input.phone.trim(),
-        email: input.email?.trim() || null,
-        address: input.address?.trim() || null,
-        notes: input.notes?.trim() || "",
-        created_at: new Date().toISOString(),
-      };
-      const nextDb: RideCareDatabase = {
-        ...current,
-        customers: [customer, ...current.customers],
-      };
+      const { db: nextDb, result } = runDailyMaintenance(candidate, todayISO());
 
       if (!supabaseMode) {
         await persistLocalDb(nextDb);
@@ -460,16 +404,26 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
         const supabase = createSupabaseBrowserClient();
         const { error } = await supabase.from("customers").insert(customer);
         if (error) throw error;
+        const { error: scErr } = await supabase.from("scooties").insert(scooty);
+        if (scErr) throw scErr;
+        const { error: svErr } = await supabase.from("services").insert(newServices);
+        if (svErr) throw svErr;
+        if (newLoan) {
+          const { error: lnErr } = await supabase.from("loans").insert(newLoan);
+          if (lnErr) throw lnErr;
+        }
+        await pushMaintenanceToSupabase(result);
       }
 
       notify({
-        title: "Customer added",
-        description: customer.name,
+        title: "Delivery added",
+        description: `${customer.name} · ${scooty.model}. Free services and ${result.generatedRemindersCount} reminders scheduled.`,
         variant: "success",
       });
-      return customer;
+
+      return { customerId: customer.id, scootyId: scooty.id };
     },
-    [notify, persistLocalDb, supabaseMode]
+    [notify, persistLocalDb, pushMaintenanceToSupabase, supabaseMode]
   );
 
   const updateCustomer = useCallback(
@@ -556,9 +510,6 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
       const service = current.services.find((s) => s.id === serviceId);
       if (!service) return;
       const scooty = current.scooties.find((s) => s.id === service.scooty_id);
-      const customer = scooty
-        ? current.customers.find((c) => c.id === scooty.customer_id)
-        : undefined;
 
       const computed = computeServiceState(service, opts.doneDate);
       const isVoidOrPaid = opts.markPaid || computed.effectiveStatus === "void";
@@ -573,19 +524,7 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
         charge,
       };
 
-      const followUpReminders =
-        scooty && customer
-          ? generateServiceCompletedReminders({
-              customer,
-              scooty,
-              service: updatedService,
-              doneDate: opts.doneDate,
-              templates: current.templates,
-              settings: current.settings,
-            })
-          : [];
-
-      const nextDb: RideCareDatabase = {
+      const candidate: RideCareDatabase = {
         ...current,
         services: current.services.map((s) => (s.id === serviceId ? updatedService : s)),
         scooties: scooty
@@ -595,8 +534,8 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
                 : sc
             )
           : current.scooties,
-        reminders: [...followUpReminders, ...current.reminders],
       };
+      const { db: nextDb, result } = runDailyMaintenance(candidate, todayISO());
 
       if (!supabaseMode) {
         await persistLocalDb(nextDb);
@@ -620,21 +559,16 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
             .update({ last_km: opts.kmAtService })
             .eq("id", scooty.id);
         }
-        if (followUpReminders.length > 0) {
-          await supabase.from("reminders").upsert(followUpReminders, {
-            onConflict: "type,ref_id,due_date",
-            ignoreDuplicates: true,
-          });
-        }
+        await pushMaintenanceToSupabase(result);
       }
 
       notify({
-        title: `Service #${service.number} marked ${nextStatus === "paid" ? "Paid (₹100)" : "Done"}`,
-        description: "Feedback & Google review reminders scheduled.",
+        title: `Service #${service.number} marked ${nextStatus === "paid" ? "paid (₹100)" : "done"}`,
+        description: "Feedback and Google review messages are scheduled.",
         variant: "success",
       });
     },
-    [notify, persistLocalDb, supabaseMode]
+    [notify, persistLocalDb, pushMaintenanceToSupabase, supabaseMode]
   );
 
   const addLoan = useCallback(
@@ -647,12 +581,6 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
       next_emi_date: string;
     }) => {
       const current = dbRef.current;
-      const customer = current.customers.find((c) => c.id === input.customer_id);
-      if (!customer) return;
-      const scooty = input.scooty_id
-        ? current.scooties.find((s) => s.id === input.scooty_id)
-        : undefined;
-
       const loan: Loan = {
         id: generateUuid(),
         customer_id: input.customer_id,
@@ -665,19 +593,8 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
         created_at: new Date().toISOString(),
       };
 
-      const loanReminders = generateLoanReminders({
-        customer,
-        scooty,
-        loan,
-        templates: current.templates,
-        settings: current.settings,
-      });
-
-      const nextDb: RideCareDatabase = {
-        ...current,
-        loans: [loan, ...current.loans],
-        reminders: [...loanReminders, ...current.reminders],
-      };
+      const candidate: RideCareDatabase = { ...current, loans: [loan, ...current.loans] };
+      const { db: nextDb, result } = runDailyMaintenance(candidate, todayISO());
 
       if (!supabaseMode) {
         await persistLocalDb(nextDb);
@@ -686,11 +603,11 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
         const supabase = createSupabaseBrowserClient();
         const { error } = await supabase.from("loans").insert(loan);
         if (error) throw error;
-        await supabase.from("reminders").insert(loanReminders);
+        await pushMaintenanceToSupabase(result);
       }
-      notify({ title: "Loan added", description: `${loan.company} EMI reminders active.`, variant: "success" });
+      notify({ title: "Loan added", description: `${loan.company} EMI reminders scheduled.`, variant: "success" });
     },
-    [notify, persistLocalDb, supabaseMode]
+    [notify, persistLocalDb, pushMaintenanceToSupabase, supabaseMode]
   );
 
   const advanceLoanEmi = useCallback(
@@ -698,28 +615,15 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
       const current = dbRef.current;
       const loan = current.loans.find((l) => l.id === loanId);
       if (!loan) return;
-      const customer = current.customers.find((c) => c.id === loan.customer_id);
-      const scooty = loan.scooty_id
-        ? current.scooties.find((s) => s.id === loan.scooty_id)
-        : undefined;
 
       const nextEmiDate = addMonthsSafe(loan.next_emi_date, 1);
-      const updatedLoan: Loan = { ...loan, next_emi_date: nextEmiDate };
-      const newReminders = customer
-        ? generateLoanReminders({
-            customer,
-            scooty,
-            loan: updatedLoan,
-            templates: current.templates,
-            settings: current.settings,
-          })
-        : [];
-
-      const nextDb: RideCareDatabase = {
+      const candidate: RideCareDatabase = {
         ...current,
-        loans: current.loans.map((l) => (l.id === loanId ? updatedLoan : l)),
-        reminders: [...newReminders, ...current.reminders],
+        loans: current.loans.map((l) =>
+          l.id === loanId ? { ...l, next_emi_date: nextEmiDate } : l
+        ),
       };
+      const { db: nextDb, result } = runDailyMaintenance(candidate, todayISO());
 
       if (!supabaseMode) {
         await persistLocalDb(nextDb);
@@ -731,25 +635,21 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
           .update({ next_emi_date: nextEmiDate })
           .eq("id", loanId);
         if (error) throw error;
-        if (newReminders.length > 0) {
-          await supabase.from("reminders").upsert(newReminders, {
-            onConflict: "type,ref_id,due_date",
-            ignoreDuplicates: true,
-          });
-        }
+        await pushMaintenanceToSupabase(result);
       }
-      notify({ title: "EMI advanced to next month", variant: "success" });
+      notify({ title: "EMI moved to next month", variant: "success" });
     },
-    [notify, persistLocalDb, supabaseMode]
+    [notify, persistLocalDb, pushMaintenanceToSupabase, supabaseMode]
   );
 
   const closeLoan = useCallback(
     async (loanId: string) => {
       const current = dbRef.current;
-      const nextDb: RideCareDatabase = {
+      const candidate: RideCareDatabase = {
         ...current,
         loans: current.loans.map((l) => (l.id === loanId ? { ...l, status: "closed" } : l)),
       };
+      const { db: nextDb, result } = runDailyMaintenance(candidate, todayISO());
       if (!supabaseMode) {
         await persistLocalDb(nextDb);
       } else {
@@ -760,10 +660,11 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
           .update({ status: "closed" })
           .eq("id", loanId);
         if (error) throw error;
+        await pushMaintenanceToSupabase(result);
       }
       notify({ title: "Loan marked closed" });
     },
-    [notify, persistLocalDb, supabaseMode]
+    [notify, persistLocalDb, pushMaintenanceToSupabase, supabaseMode]
   );
 
   const updateReminderText = useCallback(
@@ -1044,7 +945,7 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
     notify,
     refresh: () => fetchDatabase(true),
     addDelivery,
-    addCustomer,
+    runAutoCheck,
     updateCustomer,
     deleteCustomer,
     updateScootyKm,
@@ -1062,8 +963,7 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
     resetDemoData,
     addDeliveryOpen,
     setAddDeliveryOpen,
-    preselectedCustomerId,
-    openAddDeliveryForCustomer,
+    openAddDelivery,
   };
 
   return <RideCareContext.Provider value={value}>{children}</RideCareContext.Provider>;

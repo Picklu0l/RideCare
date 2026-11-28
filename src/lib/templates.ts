@@ -100,22 +100,25 @@ export const DEFAULT_TEMPLATES: Omit<MessageTemplate, "updated_at">[] = [
   },
 ];
 
+export type ReminderTone = "indigo" | "amber" | "rose" | "emerald" | "sky" | "violet" | "slate";
+export type ReminderGroup = "delivery" | "service" | "emi" | "feedback";
+
 export const REMINDER_TYPE_META: Record<
   ReminderType,
-  { label: string; shortLabel: string; tone: "teal" | "amber" | "rose" | "indigo" | "slate" }
+  { label: string; shortLabel: string; tone: ReminderTone; group: ReminderGroup }
 > = {
-  delivery_thanks: { label: "Delivery Thank You", shortLabel: "Welcome", tone: "teal" },
-  google_review_delivery: { label: "Google Review (Delivery)", shortLabel: "Review", tone: "indigo" },
-  service_reminder_7d: { label: "Service in 7 Days", shortLabel: "Service -7d", tone: "teal" },
-  service_due: { label: "Service Due Today", shortLabel: "Service Due", tone: "amber" },
-  service_grace_ending: { label: "Grace Period Ending", shortLabel: "Last Grace Day", tone: "rose" },
-  service_void: { label: "Service Void (Rs 100)", shortLabel: "Void Rs 100", tone: "rose" },
-  service_feedback: { label: "Service Feedback", shortLabel: "Feedback", tone: "teal" },
-  google_review_service: { label: "Google Review (Service)", shortLabel: "Review", tone: "indigo" },
-  booking_link: { label: "Book Appointment", shortLabel: "Booking Link", tone: "slate" },
-  emi_3d: { label: "EMI in 3 Days", shortLabel: "EMI -3d", tone: "amber" },
-  emi_1d: { label: "EMI Tomorrow", shortLabel: "EMI -1d", tone: "amber" },
-  emi_due: { label: "EMI Due Today", shortLabel: "EMI Due", tone: "rose" },
+  delivery_thanks: { label: "Delivery thank-you", shortLabel: "Thank-you", tone: "emerald", group: "delivery" },
+  google_review_delivery: { label: "Google review (delivery)", shortLabel: "Review", tone: "violet", group: "feedback" },
+  service_reminder_7d: { label: "Service in 7 days", shortLabel: "Service in 7d", tone: "sky", group: "service" },
+  service_due: { label: "Service due today", shortLabel: "Service due", tone: "amber", group: "service" },
+  service_grace_ending: { label: "Last grace day", shortLabel: "Last grace day", tone: "rose", group: "service" },
+  service_void: { label: "Service void · ₹100", shortLabel: "Void ₹100", tone: "rose", group: "service" },
+  service_feedback: { label: "Service feedback", shortLabel: "Feedback", tone: "emerald", group: "feedback" },
+  google_review_service: { label: "Google review (service)", shortLabel: "Review", tone: "violet", group: "feedback" },
+  booking_link: { label: "Booking link", shortLabel: "Booking link", tone: "indigo", group: "service" },
+  emi_3d: { label: "EMI in 3 days", shortLabel: "EMI in 3d", tone: "amber", group: "emi" },
+  emi_1d: { label: "EMI tomorrow", shortLabel: "EMI tomorrow", tone: "amber", group: "emi" },
+  emi_due: { label: "EMI due today", shortLabel: "EMI today", tone: "rose", group: "emi" },
 };
 
 export interface TemplateContext {
