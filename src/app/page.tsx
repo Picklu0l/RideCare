@@ -189,12 +189,12 @@ export default function DashboardPage() {
 
   if (loading) {
     return (
-      <div className="space-y-6">
-        <Skeleton className="h-12 w-72" />
-        <Skeleton className="h-44 w-full rounded-3xl" />
-        <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+      <div className="space-y-6 sm:space-y-8">
+        <Skeleton className="h-[84px] w-72 sm:h-[90px]" />
+        <Skeleton className="h-[295px] w-full rounded-3xl sm:h-[239px] lg:h-[202px]" />
+        <div className="grid h-[336px] grid-cols-2 gap-3.5 sm:h-[316px] sm:gap-4 lg:h-[169px] lg:grid-cols-4 xl:h-[150px]">
           {[0, 1, 2, 3].map((i) => (
-            <Skeleton key={i} className="h-32" />
+            <Skeleton key={i} className="h-full" />
           ))}
         </div>
         <Skeleton className="h-72 w-full" />
@@ -301,7 +301,7 @@ export default function DashboardPage() {
             </div>
             <Link
               href="/messages"
-              className="inline-flex items-center gap-1 text-[13px] font-bold text-brand hover:underline"
+              className="-mr-2 inline-flex min-h-11 items-center gap-1 px-2 text-[13px] font-bold text-brand hover:underline"
             >
               View all
               <ArrowRight className="h-3.5 w-3.5" />
@@ -353,7 +353,7 @@ export default function DashboardPage() {
           )}
           {todaysReminders.length > 6 && (
             <div className="border-t border-line px-5 py-3.5 text-center sm:px-6">
-              <Link href="/messages" className="text-[13px] font-bold text-brand hover:underline">
+              <Link href="/messages" className="inline-flex min-h-11 items-center px-3 text-[13px] font-bold text-brand hover:underline">
                 +{todaysReminders.length - 6} more today
               </Link>
             </div>

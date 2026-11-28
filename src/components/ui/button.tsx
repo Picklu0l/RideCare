@@ -17,10 +17,10 @@ const buttonVariants = cva(
         whatsapp: "bg-emerald-600 text-white shadow-soft hover:bg-emerald-700",
       },
       size: {
-        default: "h-10 px-4",
-        sm: "h-9 px-3.5 text-[13px]",
+        default: "h-10 px-4 pointer-coarse:h-11",
+        sm: "h-9 px-3.5 text-[13px] pointer-coarse:h-11",
         lg: "h-12 px-6 text-[15px]",
-        icon: "h-10 w-10",
+        icon: "h-10 w-10 pointer-coarse:h-11 pointer-coarse:w-11",
       },
     },
     defaultVariants: {

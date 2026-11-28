@@ -485,7 +485,7 @@ export default function CustomerDetailPage() {
                   <div className="mt-2 flex flex-wrap gap-2">
                     <a
                       href={`tel:${customer.phone.replace(/[^\d+]/g, "")}`}
-                      className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-3 text-xs font-semibold hover:bg-surface-2"
+                      className="inline-flex h-9 items-center gap-1.5 rounded-lg pointer-coarse:h-11 border border-line-strong bg-surface px-3 text-xs font-semibold hover:bg-surface-2"
                     >
                       <Phone className="h-3.5 w-3.5" />
                       Call
@@ -494,7 +494,7 @@ export default function CustomerDetailPage() {
                       href={buildWhatsAppUrl(customer.phone, `Hello ${customer.name},`)}
                       target="_blank"
                       rel="noreferrer"
-                      className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-emerald-600 px-3 text-xs font-semibold text-white hover:bg-emerald-700"
+                      className="inline-flex h-9 items-center gap-1.5 rounded-lg pointer-coarse:h-11 bg-emerald-600 px-3 text-xs font-semibold text-white hover:bg-emerald-700"
                     >
                       <MessageCircle className="h-3.5 w-3.5" />
                       WhatsApp
@@ -736,7 +736,7 @@ export default function CustomerDetailPage() {
         <button
           type="button"
           onClick={handleDeleteCustomer}
-          className="inline-flex cursor-pointer items-center gap-2 rounded-xl px-4 py-2 text-[13px] font-semibold text-rose-700 hover:bg-rose-50"
+          className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl px-4 py-2 text-[13px] font-semibold text-rose-700 hover:bg-rose-50"
         >
           <Trash2 className="h-4 w-4" />
           Delete customer

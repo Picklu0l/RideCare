@@ -19,8 +19,9 @@ const fraunces = Fraunces({
 const notoBengali = Noto_Sans_Bengali({
   variable: "--font-bengali",
   subsets: ["bengali", "latin"],
-  weight: ["400", "500", "600", "700"],
+  weight: ["400", "700"],
   display: "swap",
+  preload: false,
 });
 
 const geistMono = Geist_Mono({
@@ -34,6 +35,8 @@ export const metadata: Metadata = {
   description:
     "Single-owner PWA to track scooty deliveries, 3 free services with 10-day grace, loan EMI dates, and EN+BN customer reminders.",
   manifest: "/manifest.json",
+  applicationName: "RideCare",
+  formatDetection: { telephone: false },
   appleWebApp: {
     capable: true,
     statusBarStyle: "default",
@@ -49,9 +52,11 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#14152b",
+  themeColor: "#f6f2eb",
   width: "device-width",
   initialScale: 1,
+  viewportFit: "cover",
+  interactiveWidget: "resizes-content",
 };
 
 export default function RootLayout({

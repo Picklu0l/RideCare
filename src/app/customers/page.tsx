@@ -23,11 +23,14 @@ const FILTERS: Array<{ key: FilterType; label: string }> = [
   { key: "loan", label: "On loan" },
 ];
 
+const CUSTOMERS_PER_PAGE = 40;
+
 export default function CustomersPage() {
   const { db, loading, today, openAddDelivery } = useRideCare();
 
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<FilterType>("all");
+  const [pageState, setPageState] = useState({ key: "", count: CUSTOMERS_PER_PAGE });
 
   const rows = useMemo(() => {
     return db.customers.map((customer) => {
@@ -83,6 +86,8 @@ export default function CustomersPage() {
       return hay.includes(q);
     });
   }, [rows, filter, query]);
+  const listKey = `${filter}|${query.trim().toLowerCase()}`;
+  const visibleCount = pageState.key === listKey ? pageState.count : CUSTOMERS_PER_PAGE;
 
   if (loading) {
     return (
@@ -127,7 +132,7 @@ export default function CustomersPage() {
               type="button"
               onClick={() => setFilter(f.key)}
               className={cn(
-                "h-9 shrink-0 cursor-pointer rounded-full px-4 text-[13px] font-bold transition-all",
+                "h-9 shrink-0 cursor-pointer rounded-full px-4 pointer-coarse:h-11 text-[13px] font-bold transition-all",
                 filter === f.key
                   ? "bg-side text-white shadow-soft"
                   : "bg-surface text-ink-2 ring-1 ring-inset ring-line-strong hover:bg-surface-2"
@@ -169,7 +174,7 @@ export default function CustomersPage() {
             <div />
           </div>
           <ul className="divide-y divide-line">
-            {filtered.map(({ customer, scooty, focus, descriptor, loan, hasVoid }) => (
+            {filtered.slice(0, visibleCount).map(({ customer, scooty, focus, descriptor, loan, hasVoid }) => (
               <li key={customer.id}>
                 <Link
                   href={`/customers/${customer.id}`}
@@ -242,6 +247,20 @@ export default function CustomersPage() {
               </li>
             ))}
           </ul>
+          {filtered.length > visibleCount && (
+            <button
+              type="button"
+              onClick={() =>
+                setPageState({ key: listKey, count: visibleCount + CUSTOMERS_PER_PAGE })
+              }
+              className="h-12 w-full cursor-pointer border-t border-line text-[13px] font-bold text-brand hover:bg-surface-2"
+            >
+              Show {Math.min(CUSTOMERS_PER_PAGE, filtered.length - visibleCount)} more
+              <span className="ml-1.5 font-semibold text-muted">
+                ({filtered.length - visibleCount} left)
+              </span>
+            </button>
+          )}
         </Card>
       )}
     </div>

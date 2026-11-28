@@ -9,14 +9,24 @@ export function cn(...inputs: ClassValue[]) {
  * Returns today's date in YYYY-MM-DD using IST (Asia/Kolkata) by default
  * so server cron & client views stay aligned for Indian showroom operations.
  */
+const isoDateFormatters = new Map<string, Intl.DateTimeFormat>();
+
+function isoDateFormatter(timeZone: string): Intl.DateTimeFormat {
+  let formatter = isoDateFormatters.get(timeZone);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat("en-CA", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    });
+    isoDateFormatters.set(timeZone, formatter);
+  }
+  return formatter;
+}
+
 export function todayISO(timeZone = "Asia/Kolkata"): string {
-  const formatter = new Intl.DateTimeFormat("en-CA", {
-    timeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  });
-  return formatter.format(new Date());
+  return isoDateFormatter(timeZone).format(new Date());
 }
 
 export function parseISODate(dateStr: string): Date {
@@ -73,25 +83,26 @@ export function daysBetween(fromDateStr: string, toDateStr: string): number {
   return Math.round((to - from) / msPerDay);
 }
 
+const displayDateFormatter = new Intl.DateTimeFormat("en-IN", {
+  timeZone: "UTC",
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+});
+const shortDateFormatter = new Intl.DateTimeFormat("en-IN", {
+  timeZone: "UTC",
+  day: "numeric",
+  month: "short",
+});
+
 export function formatDisplayDate(dateStr: string | null | undefined): string {
   if (!dateStr) return "—";
-  const dt = parseISODate(dateStr);
-  return new Intl.DateTimeFormat("en-IN", {
-    timeZone: "UTC",
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  }).format(dt);
+  return displayDateFormatter.format(parseISODate(dateStr));
 }
 
 export function formatShortDate(dateStr: string | null | undefined): string {
   if (!dateStr) return "—";
-  const dt = parseISODate(dateStr);
-  return new Intl.DateTimeFormat("en-IN", {
-    timeZone: "UTC",
-    day: "numeric",
-    month: "short",
-  }).format(dt);
+  return shortDateFormatter.format(parseISODate(dateStr));
 }
 
 export function normalizeIndianPhone(phone: string): string {
@@ -124,10 +135,5 @@ export function generateUuid(): string {
 
 /** The calendar date (Asia/Kolkata) on which an ISO timestamp falls. */
 export function dateInIndia(iso: string, timeZone = "Asia/Kolkata"): string {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(new Date(iso));
+  return isoDateFormatter(timeZone).format(new Date(iso));
 }

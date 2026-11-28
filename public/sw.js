@@ -1,4 +1,4 @@
-const CACHE_NAME = "ridecare-shell-v1";
+const CACHE_NAME = "ridecare-shell-v2";
 const STATIC_ASSETS = ["/", "/customers", "/messages", "/settings", "/manifest.json", "/icons/icon-192.png", "/icons/icon-512.png"];
 
 self.addEventListener("install", (event) => {

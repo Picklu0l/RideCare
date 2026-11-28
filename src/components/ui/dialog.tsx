@@ -19,7 +19,7 @@ export function DialogContent({
       <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-side/60 backdrop-blur-sm" />
       <DialogPrimitive.Content
         className={cn(
-          "fixed left-1/2 top-1/2 z-50 w-[calc(100%-24px)] max-w-lg -translate-x-1/2 -translate-y-1/2 rounded-3xl border border-line bg-surface p-5 sm:p-7 shadow-lift max-h-[90dvh] overflow-y-auto focus:outline-none",
+          "fixed left-1/2 top-[max(0.75rem,env(safe-area-inset-top))] z-50 w-[calc(100%-24px)] max-w-lg -translate-x-1/2 overscroll-contain rounded-3xl border border-line bg-surface p-5 shadow-lift max-h-[calc(100dvh-1.5rem-env(safe-area-inset-top))] overflow-y-auto focus:outline-none sm:top-1/2 sm:max-h-[90dvh] sm:-translate-y-1/2 sm:p-7",
           className
         )}
         {...props}
@@ -27,7 +27,7 @@ export function DialogContent({
         {children}
         <DialogPrimitive.Close
           aria-label="Close dialog"
-          className="absolute right-4 top-4 rounded-full p-2 text-muted hover:bg-ink/5 hover:text-ink cursor-pointer"
+          className="absolute right-3 top-3 flex h-11 w-11 items-center justify-center rounded-full text-muted hover:bg-ink/5 hover:text-ink cursor-pointer"
         >
           <X className="h-4 w-4" />
         </DialogPrimitive.Close>

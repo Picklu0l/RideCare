@@ -52,7 +52,7 @@ const GROUP_FILTERS: Array<{ key: GroupFilter; label: string }> = [
 ];
 
 const ACTION_BASE =
-  "inline-flex h-11 items-center justify-center gap-1.5 rounded-xl px-4 text-[13px] font-semibold transition-colors sm:h-10";
+  "inline-flex h-10 items-center justify-center gap-1.5 rounded-xl px-4 text-[13px] font-semibold transition-colors pointer-coarse:h-11";
 const WHATSAPP_CLASS = cn(ACTION_BASE, "bg-emerald-600 text-white shadow-soft hover:bg-emerald-700");
 const SMS_CLASS = cn(ACTION_BASE, "border border-line-strong bg-surface text-ink hover:bg-surface-2");
 
@@ -177,7 +177,7 @@ function ReminderRow({
             title="Edit message"
             aria-label="Edit message"
             onClick={onEdit}
-            className="-mr-1 -mt-1 flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-xl text-muted hover:bg-ink/5 hover:text-ink"
+            className="-mr-1 -mt-1 flex h-10 w-10 shrink-0 pointer-coarse:h-11 pointer-coarse:w-11 cursor-pointer items-center justify-center rounded-xl text-muted hover:bg-ink/5 hover:text-ink"
           >
             <Pencil className="h-4 w-4" />
           </button>
@@ -253,7 +253,7 @@ function ReminderRow({
           <Button
             size="sm"
             variant="outline"
-            className="h-11 sm:h-10"
+            className="h-10 pointer-coarse:h-11"
             disabled={!customer?.email || emailing}
             title={
               customer?.email ? `Send email to ${customer.email}` : "Customer has no email address"
@@ -271,7 +271,7 @@ function ReminderRow({
               <Button
                 size="sm"
                 variant="secondary"
-                className="h-11 sm:h-10"
+                className="h-10 pointer-coarse:h-11"
                 onClick={() => onStatus("sent")}
               >
                 <Check className="h-4 w-4" />
@@ -280,7 +280,7 @@ function ReminderRow({
               <Button
                 size="sm"
                 variant="ghost"
-                className="h-11 sm:h-10"
+                className="h-10 pointer-coarse:h-11"
                 onClick={() => onStatus("skipped")}
               >
                 <SkipForward className="h-4 w-4" />
@@ -291,7 +291,7 @@ function ReminderRow({
             <Button
               size="sm"
               variant="ghost"
-              className="h-11 sm:h-10"
+              className="h-10 pointer-coarse:h-11"
               onClick={() => onStatus("pending")}
             >
               <RotateCcw className="h-4 w-4" />
@@ -452,7 +452,7 @@ function MessagesContent() {
                 setDayLimit(DAYS_PER_PAGE);
               }}
               className={cn(
-                "inline-flex h-11 shrink-0 cursor-pointer items-center gap-2 rounded-full px-4 text-[13px] font-bold transition-all",
+                "inline-flex h-10 shrink-0 cursor-pointer items-center gap-2 rounded-full pointer-coarse:h-11 px-4 text-[13px] font-bold transition-all",
                 tab === item.key
                   ? "bg-side text-white shadow-soft"
                   : "bg-surface text-ink-2 ring-1 ring-inset ring-line-strong hover:bg-surface-2"
@@ -481,7 +481,7 @@ function MessagesContent() {
                 setDayLimit(DAYS_PER_PAGE);
               }}
               className={cn(
-                "inline-flex h-11 shrink-0 cursor-pointer items-center rounded-lg px-3.5 text-xs font-semibold transition-colors sm:h-9",
+                "inline-flex h-9 shrink-0 cursor-pointer items-center rounded-lg px-3.5 text-xs font-semibold transition-colors pointer-coarse:h-11",
                 group === f.key
                   ? "bg-brand-soft text-brand"
                   : "text-muted hover:bg-ink/5 hover:text-ink"
@@ -555,24 +555,26 @@ function MessagesContent() {
                     return (
                       <Card key={clusterKey} className="rise-in overflow-hidden">
                         <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2 border-b border-line bg-surface-2/60 px-4 py-3.5 sm:px-5">
-                          <Avatar name={customer?.name || "?"} className="hidden sm:flex" />
-                          <div className="min-w-0 flex-1">
-                            <Link
-                              href={`/customers/${cluster.customerId}`}
-                              className="block truncate text-[15px] font-bold text-ink hover:text-brand"
-                            >
-                              {customer?.name || "Customer"}
-                            </Link>
-                            <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-muted">
+                          <Link
+                            href={`/customers/${cluster.customerId}`}
+                            className="group flex min-h-11 min-w-0 flex-[1_1_13rem] items-center gap-3.5"
+                          >
+                            <Avatar name={customer?.name || "?"} className="hidden sm:flex" />
+                            <div className="min-w-0 flex-1">
+                              <span className="block truncate text-[15px] font-bold text-ink group-hover:text-brand">
+                                {customer?.name || "Customer"}
+                              </span>
+                              <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-muted">
                               {scooty && (
                                 <span className="font-semibold text-ink-2">
                                   {scooty.model}
                                   {scooty.reg_no ? ` · ${scooty.reg_no}` : ""}
                                 </span>
                               )}
-                              <span>{customer?.phone || "No phone"}</span>
+                                <span>{customer?.phone || "No phone"}</span>
+                              </div>
                             </div>
-                          </div>
+                          </Link>
                           {cluster.items.length > 1 && (
                             <Badge variant="outline">{cluster.items.length} messages</Badge>
                           )}
@@ -580,7 +582,7 @@ function MessagesContent() {
                             <Button
                               size="sm"
                               variant={combinedShown ? "secondary" : "outline"}
-                              className="h-11 sm:h-10"
+                              className="h-10 pointer-coarse:h-11"
                               aria-expanded={combinedShown}
                               onClick={() => toggleCombined(clusterKey)}
                             >
@@ -639,7 +641,7 @@ function MessagesContent() {
                               <Button
                                 size="sm"
                                 variant="secondary"
-                                className="h-11 sm:h-10"
+                                className="h-10 pointer-coarse:h-11"
                                 onClick={() => markRemindersStatus(pendingIds, "sent", null)}
                               >
                                 <Check className="h-4 w-4" />

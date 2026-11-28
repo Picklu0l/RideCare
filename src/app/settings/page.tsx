@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { CheckCircle2, Database, Globe, RefreshCw, RotateCcw, Save } from "lucide-react";
+import { CheckCircle2, Database, Globe, RefreshCw, RotateCcw, Save, Smartphone } from "lucide-react";
 import { useRideCare } from "@/components/ridecare-provider";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -205,6 +205,27 @@ export default function SettingsPage() {
             )}
           </div>
         </div>
+      </Section>
+
+      <Section
+        icon={<Smartphone className="h-5 w-5" />}
+        title="Install on your phone"
+        description="Opens full screen like an app, with its own icon."
+      >
+        <ol className="grid grid-cols-1 gap-4 text-[13.5px] leading-relaxed text-ink-2 sm:grid-cols-2">
+          <li className="rounded-2xl bg-surface-2 p-4 ring-1 ring-inset ring-line">
+            <div className="mb-1 text-[11px] font-bold uppercase tracking-wider text-muted">
+              Android (Chrome)
+            </div>
+            Tap the ⋮ menu, then <b>Install app</b> or <b>Add to Home screen</b>.
+          </li>
+          <li className="rounded-2xl bg-surface-2 p-4 ring-1 ring-inset ring-line">
+            <div className="mb-1 text-[11px] font-bold uppercase tracking-wider text-muted">
+              iPhone (Safari)
+            </div>
+            Tap the Share button, then <b>Add to Home Screen</b>. It must be Safari, not Chrome.
+          </li>
+        </ol>
       </Section>
 
       <Section

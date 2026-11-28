@@ -51,7 +51,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if ("serviceWorker" in navigator) {
-      navigator.serviceWorker.register("/sw.js").catch(() => undefined);
+      if (process.env.NODE_ENV === "production") {
+        navigator.serviceWorker.register("/sw.js").catch(() => undefined);
+      } else {
+        navigator.serviceWorker
+          .getRegistrations()
+          .then((regs) => regs.forEach((reg) => reg.unregister()))
+          .catch(() => undefined);
+        caches?.keys().then((keys) => keys.forEach((key) => caches.delete(key)));
+      }
     }
     const handleBeforeInstall = (e: Event) => {
       e.preventDefault();
@@ -205,7 +213,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               type="button"
               onClick={() => refresh()}
               title="Sync now"
-              className="hidden cursor-pointer rounded p-1 text-[#8f8eae] hover:text-white lg:block"
+              className="-my-1.5 -mr-1.5 hidden h-11 w-11 cursor-pointer items-center justify-center rounded-lg text-[#8f8eae] hover:text-white lg:flex"
             >
               <RefreshCw className={cn("h-3.5 w-3.5", syncing && "animate-spin text-accent")} />
             </button>
@@ -224,8 +232,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </aside>
 
       {/* Mobile top bar */}
-      <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-2 border-b border-line/70 bg-paper/90 px-4 backdrop-blur md:hidden">
-        <Link href="/" className="flex min-w-0 items-center gap-2.5">
+      <header className="sticky top-0 z-30 flex h-[calc(4rem+env(safe-area-inset-top))] items-center justify-between gap-2 border-b border-line/70 bg-paper/90 pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] pt-[env(safe-area-inset-top)] backdrop-blur md:hidden">
+        <Link href="/" className="flex min-h-11 min-w-0 items-center gap-2.5">
           <BrandMark size="sm" />
           <div className="min-w-0">
             <div className="font-display text-[1.05rem] font-semibold leading-none tracking-tight text-ink">
@@ -245,7 +253,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
         <div className="flex shrink-0 items-center gap-2">
           {installPrompt && (
-            <Button variant="outline" size="sm" onClick={handleInstall} className="h-9 w-9 px-0">
+            <Button variant="outline" size="sm" onClick={handleInstall} className="h-11 w-11 px-0">
               <Download className="h-4 w-4" />
             </Button>
           )}
@@ -256,14 +264,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
       </header>
 
-      <main className="min-w-0 flex-1 pb-28 md:pb-12 md:pl-[76px] lg:pl-64">
-        <div className="mx-auto max-w-6xl px-4 py-6 sm:px-7 sm:py-9 lg:px-10">{children}</div>
+      <main className="min-w-0 flex-1 pb-[calc(7rem+env(safe-area-inset-bottom))] md:pb-12 md:pl-[76px] lg:pl-64">
+        <div className="mx-auto max-w-6xl pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] py-6 sm:px-7 sm:py-9 lg:px-10">{children}</div>
       </main>
 
       {/* Mobile bottom navigation */}
       <nav
         aria-label="Primary mobile navigation"
-        className="fixed inset-x-3 bottom-3 z-30 grid h-16 grid-cols-4 rounded-2xl bg-side/95 p-1.5 shadow-lift backdrop-blur md:hidden"
+        className="fixed inset-x-[max(0.75rem,env(safe-area-inset-left))] bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-30 grid h-16 grid-cols-4 rounded-2xl bg-side/95 p-1.5 shadow-lift backdrop-blur md:hidden"
       >
         {navItems.map((item) => {
           const active = item.match(pathname);
@@ -294,7 +302,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <AddDeliveryDialog />
 
       {toasts.length > 0 && (
-        <div className="pointer-events-none fixed right-3 top-[72px] z-50 flex w-[calc(100%-24px)] max-w-sm flex-col gap-2 md:bottom-6 md:right-6 md:top-auto">
+        <div className="pointer-events-none fixed right-3 top-[calc(4.5rem+env(safe-area-inset-top))] z-50 flex w-[calc(100%-24px)] max-w-sm flex-col gap-2 md:bottom-6 md:right-6 md:top-auto">
           {toasts.map((toast) => (
             <div
               key={toast.id}
