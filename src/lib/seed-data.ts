@@ -52,7 +52,6 @@ export function createSeedDatabase(): RideCareDatabase {
     owner_name: "Biswajit Howladar",
     business_name: "RideCare Motors",
     owner_phone: "+919830011223",
-    sender_email: "ridecare.motors@gmail.com",
     google_review_link: "https://g.page/r/ridecare-motors/review",
     booking_link: "https://ridecare-motors.example.com/book",
     updated_at: nowIso,

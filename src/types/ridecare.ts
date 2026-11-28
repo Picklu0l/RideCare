@@ -1,7 +1,7 @@
 export type ServiceStatus = "pending" | "done" | "void" | "paid";
 export type LoanStatus = "active" | "closed";
 export type ReminderStatus = "pending" | "sent" | "skipped";
-export type ReminderChannel = "whatsapp" | "sms" | "email" | null;
+export type ReminderChannel = "whatsapp" | "sms" | null;
 
 export type ReminderType =
   | "delivery_thanks"
@@ -90,7 +90,6 @@ export interface AppSettings {
   owner_name: string;
   business_name: string;
   owner_phone: string;
-  sender_email: string;
   google_review_link: string;
   booking_link: string;
   updated_at: string;

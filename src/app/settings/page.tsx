@@ -18,7 +18,6 @@ type SettingsPatch = Partial<
     | "owner_name"
     | "business_name"
     | "owner_phone"
-    | "sender_email"
     | "google_review_link"
     | "booking_link"
   >
@@ -61,7 +60,6 @@ function ShowroomSettingsForm({
   const [businessName, setBusinessName] = useState(settings.business_name);
   const [ownerName, setOwnerName] = useState(settings.owner_name);
   const [ownerPhone, setOwnerPhone] = useState(settings.owner_phone);
-  const [senderEmail, setSenderEmail] = useState(settings.sender_email);
   const [googleReviewLink, setGoogleReviewLink] = useState(settings.google_review_link);
   const [bookingLink, setBookingLink] = useState(settings.booking_link);
   const [saving, setSaving] = useState(false);
@@ -74,7 +72,6 @@ function ShowroomSettingsForm({
         business_name: businessName,
         owner_name: ownerName,
         owner_phone: ownerPhone,
-        sender_email: senderEmail,
         google_review_link: googleReviewLink,
         booking_link: bookingLink,
       });
@@ -97,15 +94,6 @@ function ShowroomSettingsForm({
         <div>
           <Label htmlFor="set-phone">Owner phone</Label>
           <Input id="set-phone" value={ownerPhone} onChange={(e) => setOwnerPhone(e.target.value)} />
-        </div>
-        <div>
-          <Label htmlFor="set-email">Sender / reply-to email</Label>
-          <Input
-            id="set-email"
-            type="email"
-            value={senderEmail}
-            onChange={(e) => setSenderEmail(e.target.value)}
-          />
         </div>
         <div>
           <Label htmlFor="set-review">Google review link</Label>
@@ -164,7 +152,7 @@ export default function SettingsPage() {
       <Section
         icon={<Globe className="h-5 w-5" />}
         title="Showroom & links"
-        description="Inserted automatically into every WhatsApp, SMS and email message."
+        description="Inserted automatically into every WhatsApp and SMS message."
       >
         <ShowroomSettingsForm
           key={db.settings.updated_at || "default"}
