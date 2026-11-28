@@ -3,6 +3,8 @@ import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { createSupabaseAdminClient, createSupabaseServerClient } from "@/lib/supabase/server";
 import { readLocalDb, writeLocalDb } from "@/lib/local-db";
 import { runDailyMaintenance } from "@/lib/schedule";
+import { isGmailConfigured, sendRideCareEmail } from "@/lib/mailer";
+import { REMINDER_TYPE_META } from "@/lib/templates";
 import { todayISO } from "@/lib/utils";
 import type {
   AppSettings,
@@ -10,10 +12,13 @@ import type {
   Loan,
   MessageTemplate,
   Reminder,
+  ReminderType,
   RideCareDatabase,
   Scooty,
   ServiceRecord,
 } from "@/types/ridecare";
+
+const DAILY_EMAIL_CAP = 450; // Safe margin below Gmail's ~500/day limit
 
 async function isAuthorizedCronOrOwner(request: NextRequest): Promise<boolean> {
   const secret = process.env.CRON_SECRET?.trim();
@@ -49,6 +54,8 @@ async function handleCron(request: NextRequest) {
   }
 
   const today = todayISO();
+  const gmailReady = isGmailConfigured();
+  const maintenanceOnly = request.nextUrl.searchParams.get("scope") === "maintenance";
 
   if (isSupabaseConfigured()) {
     try {
@@ -76,6 +83,7 @@ async function handleCron(request: NextRequest) {
         owner_name: "Owner",
         business_name: "RideCare Motors",
         owner_phone: "",
+        sender_email: "",
         google_review_link: "",
         booking_link: "",
         updated_at: new Date().toISOString(),
@@ -91,7 +99,7 @@ async function handleCron(request: NextRequest) {
         settings,
       };
 
-      const { result } = runDailyMaintenance(snapshot, today);
+      const { db: nextDb, result } = runDailyMaintenance(snapshot, today);
 
       for (const id of result.voidedServiceIds) {
         await admin.from("services").update({ status: "void", charge: 100 }).eq("id", id);
@@ -109,6 +117,65 @@ async function handleCron(request: NextRequest) {
         await admin.from("reminders").insert(result.addedReminders);
       }
 
+      if (maintenanceOnly) {
+        return NextResponse.json({
+          ok: true,
+          mode: "supabase",
+          date: today,
+          voidedServicesCount: result.voidedServicesCount,
+          rolledLoansCount: result.rolledLoansCount,
+          generatedRemindersCount: result.generatedRemindersCount,
+          gmailConfigured: gmailReady,
+          emailsSent: 0,
+          emailsSkippedNoAddress: 0,
+          emailErrors: [],
+        });
+      }
+
+      // Auto-send emails for today's pending reminders where customer has email
+      let emailsSent = 0;
+      let emailsSkippedNoAddress = 0;
+      const emailErrors: string[] = [];
+
+      const customerMap = new Map(nextDb.customers.map((c) => [c.id, c]));
+      const todaysPending = nextDb.reminders.filter(
+        (r) => r.status === "pending" && r.due_date === today
+      );
+
+      for (const rem of todaysPending) {
+        const customer = customerMap.get(rem.customer_id);
+        if (!customer?.email) {
+          emailsSkippedNoAddress += 1;
+          continue;
+        }
+        if (!gmailReady || emailsSent >= DAILY_EMAIL_CAP) {
+          continue;
+        }
+
+        try {
+          const meta = REMINDER_TYPE_META[rem.type as ReminderType];
+          const subject = `${settings.business_name} — ${meta?.label || "RideCare Reminder"}`;
+          await sendRideCareEmail({
+            to: customer.email,
+            subject,
+            messageText: rem.message_text,
+            businessName: settings.business_name,
+            replyTo: settings.sender_email || undefined,
+          });
+          await admin
+            .from("reminders")
+            .update({
+              status: "sent",
+              channel: "email",
+              sent_at: new Date().toISOString(),
+            })
+            .eq("id", rem.id);
+          emailsSent += 1;
+        } catch (e) {
+          emailErrors.push(`${customer.name}: ${e instanceof Error ? e.message : "send failed"}`);
+        }
+      }
+
       return NextResponse.json({
         ok: true,
         mode: "supabase",
@@ -116,6 +183,10 @@ async function handleCron(request: NextRequest) {
         voidedServicesCount: result.voidedServicesCount,
         rolledLoansCount: result.rolledLoansCount,
         generatedRemindersCount: result.generatedRemindersCount,
+        gmailConfigured: gmailReady,
+        emailsSent,
+        emailsSkippedNoAddress,
+        emailErrors,
       });
     } catch (err) {
       return NextResponse.json(
@@ -129,14 +200,72 @@ async function handleCron(request: NextRequest) {
   const current = readLocalDb();
   const { db: updated, result } = runDailyMaintenance(current, today);
 
-  if (
-    result.voidedServicesCount > 0 ||
-    result.rolledLoansCount > 0 ||
-    result.generatedRemindersCount > 0 ||
-    result.removedReminderIds.length > 0
-  ) {
-    writeLocalDb(updated);
+  if (maintenanceOnly) {
+    if (
+      result.voidedServicesCount > 0 ||
+      result.rolledLoansCount > 0 ||
+      result.generatedRemindersCount > 0 ||
+      result.removedReminderIds.length > 0
+    ) {
+      writeLocalDb(updated);
+    }
+    return NextResponse.json({
+      ok: true,
+      mode: "demo",
+      date: today,
+      voidedServicesCount: result.voidedServicesCount,
+      rolledLoansCount: result.rolledLoansCount,
+      generatedRemindersCount: result.generatedRemindersCount,
+      gmailConfigured: gmailReady,
+      emailsSent: 0,
+      emailsSkippedNoAddress: 0,
+      emailErrors: [],
+    });
   }
+
+  let emailsSent = 0;
+  let emailsSkippedNoAddress = 0;
+  const emailErrors: string[] = [];
+
+  const customerMap = new Map(updated.customers.map((c) => [c.id, c]));
+  const sentIds = new Set<string>();
+
+  for (const rem of updated.reminders) {
+    if (rem.status !== "pending" || rem.due_date !== today) continue;
+    const customer = customerMap.get(rem.customer_id);
+    if (!customer?.email) {
+      emailsSkippedNoAddress += 1;
+      continue;
+    }
+    if (!gmailReady || emailsSent >= DAILY_EMAIL_CAP) {
+      continue;
+    }
+    try {
+      const meta = REMINDER_TYPE_META[rem.type];
+      await sendRideCareEmail({
+        to: customer.email,
+        subject: `${updated.settings.business_name} — ${meta?.label || "RideCare Reminder"}`,
+        messageText: rem.message_text,
+        businessName: updated.settings.business_name,
+        replyTo: updated.settings.sender_email || undefined,
+      });
+      sentIds.add(rem.id);
+      emailsSent += 1;
+    } catch (e) {
+      emailErrors.push(`${customer.name}: ${e instanceof Error ? e.message : "send failed"}`);
+    }
+  }
+
+  if (sentIds.size > 0) {
+    const nowIso = new Date().toISOString();
+    updated.reminders = updated.reminders.map((r) =>
+      sentIds.has(r.id)
+        ? { ...r, status: "sent", channel: "email", sent_at: nowIso }
+        : r
+    );
+  }
+
+  writeLocalDb(updated);
 
   return NextResponse.json({
     ok: true,
@@ -145,6 +274,10 @@ async function handleCron(request: NextRequest) {
     voidedServicesCount: result.voidedServicesCount,
     rolledLoansCount: result.rolledLoansCount,
     generatedRemindersCount: result.generatedRemindersCount,
+    gmailConfigured: gmailReady,
+    emailsSent,
+    emailsSkippedNoAddress,
+    emailErrors,
   });
 }
 

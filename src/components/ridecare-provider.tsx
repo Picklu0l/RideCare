@@ -51,6 +51,10 @@ export interface CronRunResponse {
   voidedServicesCount: number;
   rolledLoansCount: number;
   generatedRemindersCount: number;
+  gmailConfigured: boolean;
+  emailsSent: number;
+  emailsSkippedNoAddress: number;
+  emailErrors: string[];
 }
 
 interface RideCareContextValue {
@@ -91,6 +95,7 @@ interface RideCareContextValue {
     status: ReminderStatus,
     channel?: ReminderChannel
   ) => Promise<void>;
+  sendReminderEmail: (id: string) => Promise<void>;
   createQuickReminder: (
     customerId: string,
     type: ReminderType,
@@ -103,6 +108,7 @@ interface RideCareContextValue {
         | "owner_name"
         | "business_name"
         | "owner_phone"
+        | "sender_email"
         | "google_review_link"
         | "booking_link"
       >
@@ -128,6 +134,7 @@ const EMPTY_DB: RideCareDatabase = {
     owner_name: "Owner",
     business_name: "RideCare Motors",
     owner_phone: "",
+    sender_email: "",
     google_review_link: "",
     booking_link: "",
     updated_at: "",
@@ -254,7 +261,7 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
     lastCheckRef.current = date;
     setToday(date);
     try {
-      await fetch("/api/cron/daily", { method: "POST" });
+      await fetch("/api/cron/daily?scope=maintenance", { method: "POST" });
     } catch {
       // Auto-check is best effort; the next load or the daily cron retries.
     }
@@ -719,6 +726,55 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
     [notify, persistLocalDb, supabaseMode]
   );
 
+  const sendReminderEmail = useCallback(
+    async (id: string) => {
+      const current = dbRef.current;
+      const rem = current.reminders.find((r) => r.id === id);
+      if (!rem) return;
+
+      const res = await fetch("/api/email/send", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          reminderId: id,
+          messageText: rem.message_text,
+        }),
+      });
+
+      const payload = (await res.json()) as {
+        ok?: boolean;
+        simulated?: boolean;
+        error?: string;
+      };
+
+      if (!res.ok) {
+        notify({
+          title: "Email failed",
+          description: payload.error || "Could not send email.",
+          variant: "error",
+        });
+        return;
+      }
+
+      const nowIso = new Date().toISOString();
+      setDb((prev) => ({
+        ...prev,
+        reminders: prev.reminders.map((r) =>
+          r.id === id ? { ...r, status: "sent", channel: "email", sent_at: nowIso } : r
+        ),
+      }));
+
+      notify({
+        title: payload.simulated ? "Email marked sent (Demo Mode)" : "Email sent via Gmail",
+        description: payload.simulated
+          ? "Set GMAIL_USER and GMAIL_APP_PASSWORD in .env.local to deliver real emails."
+          : "Customer notified in English & Bengali.",
+        variant: "success",
+      });
+    },
+    [notify]
+  );
+
   const createQuickReminder = useCallback(
     async (customerId: string, type: ReminderType, scootyId?: string) => {
       const current = dbRef.current;
@@ -778,7 +834,8 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
           | "owner_name"
           | "business_name"
           | "owner_phone"
-            | "google_review_link"
+          | "sender_email"
+          | "google_review_link"
           | "booking_link"
         >
       >
@@ -849,7 +906,7 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
       await fetchDatabase(true);
       notify({
         title: "Daily check complete",
-        description: `Generated ${data.generatedRemindersCount} reminders · Voided ${data.voidedServicesCount} services.`,
+        description: `Generated ${data.generatedRemindersCount} reminders · Voided ${data.voidedServicesCount} services · Sent ${data.emailsSent} emails.`,
         variant: "success",
       });
       return data;
@@ -898,6 +955,7 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
     closeLoan,
     updateReminderText,
     markReminderStatus,
+    sendReminderEmail,
     createQuickReminder,
     updateSettings,
     updateTemplate,

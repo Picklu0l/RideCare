@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
   Check,
+  Mail,
   MessageCircle,
   MessageSquare,
   MessageSquareText,
@@ -71,12 +72,14 @@ function MessagesContent() {
     today,
     updateReminderText,
     markReminderStatus,
+    sendReminderEmail,
   } = useRideCare();
 
   const [tabChoice, setTabChoice] = useState<MessageTab | null>(null);
   const [group, setGroup] = useState<GroupFilter>("all");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draftText, setDraftText] = useState("");
+  const [sendingEmailId, setSendingEmailId] = useState<string | null>(null);
   const [dayLimit, setDayLimit] = useState(DAYS_PER_PAGE);
 
   const customerMap = useMemo(
@@ -308,6 +311,7 @@ function MessagesContent() {
                                 </span>
                               )}
                               <span>{customer?.phone || "No phone"}</span>
+                              <span>{customer?.email || "No email"}</span>
                             </div>
                           </div>
                           {!isEditing && (
@@ -405,6 +409,27 @@ function MessagesContent() {
                                   </a>
                                 </>
                               )}
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                disabled={!customer?.email || sendingEmailId === rem.id}
+                                title={
+                                  customer?.email
+                                    ? `Send email to ${customer.email}`
+                                    : "Customer has no email address"
+                                }
+                                onClick={async () => {
+                                  setSendingEmailId(rem.id);
+                                  try {
+                                    await sendReminderEmail(rem.id);
+                                  } finally {
+                                    setSendingEmailId(null);
+                                  }
+                                }}
+                              >
+                                <Mail className="h-4 w-4 text-brand" />
+                                {sendingEmailId === rem.id ? "Sending…" : "Email"}
+                              </Button>
                             </div>
 
                             <div className="flex items-center gap-1.5">
