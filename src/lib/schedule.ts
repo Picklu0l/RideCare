@@ -1,4 +1,5 @@
 import type {
+  ActivityEntry,
   Loan,
   Reminder,
   ReminderType,
@@ -7,7 +8,8 @@ import type {
 } from "@/types/ridecare";
 import { renderBilingualMessage } from "@/lib/templates";
 import { addDays, addMonthsSafe, daysBetween, generateUuid } from "@/lib/utils";
-import { emiNumber, rollLoanToToday } from "@/lib/loan";
+import { emiNumber, formatRupees, rollLoanWithEvents } from "@/lib/loan";
+import { makeActivity } from "@/lib/activity-entry";
 
 export const SERVICE_GRACE_DAYS = 10;
 export const VOID_SERVICE_CHARGE = 100;
@@ -195,7 +197,7 @@ export function computeExpectedReminders(db: RideCareDatabase): ExpectedReminder
       out.push({ customerId: scooty.customer_id, type, refId: svc.id, dueDate, ctx });
 
     if (svc.status === "pending") {
-      add("service_reminder_7d", addDays(svc.due_date, -7));
+      if (!svc.km_triggered) add("service_reminder_7d", addDays(svc.due_date, -7));
       add("service_due", svc.due_date);
       add("booking_link", svc.due_date);
       add("service_grace_ending", graceEnd);
@@ -240,6 +242,7 @@ export interface MaintenanceResult {
   }>;
   addedReminders: Reminder[];
   removedReminderIds: string[];
+  addedActivity: ActivityEntry[];
   voidedServicesCount: number;
   rolledLoansCount: number;
   generatedRemindersCount: number;
@@ -268,9 +271,26 @@ export function runDailyMaintenance(
   });
 
   const rolledLoans: MaintenanceResult["rolledLoans"] = [];
+  const addedActivity: ActivityEntry[] = [];
   const loans: Loan[] = db.loans.map((loan) => {
     if (loan.status === "active" && loan.next_emi_date < today) {
-      const rolled = rollLoanToToday(loan, today);
+      const { loan: rolled, events } = rollLoanWithEvents(loan, today);
+      for (const ev of events) {
+        addedActivity.push(
+          makeActivity(
+            {
+              customer_id: loan.customer_id,
+              scooty_id: loan.scooty_id,
+              kind: ev.closed ? "loan_closed" : "emi_paid",
+              title: ev.closed
+                ? `Loan closed: all ${loan.tenure_months} EMIs paid`
+                : `EMI ${ev.emiNo} of ${loan.tenure_months} paid`,
+              detail: `${loan.company} · ${formatRupees(loan.emi_amount)} · due ${ev.emiDate}`,
+            },
+            `${ev.emiDate}T12:00:00.000Z`
+          )
+        );
+      }
       rolledLoans.push({
         id: loan.id,
         next_emi_date: rolled.next_emi_date,
@@ -286,6 +306,11 @@ export function runDailyMaintenance(
 
   const serviceById = new Map(services.map((s) => [s.id, s]));
   const loanById = new Map(loans.map((l) => [l.id, l]));
+  const expectedKeys = new Set(
+    computeExpectedReminders(working).map((e) =>
+      reminderKey({ type: e.type, ref_id: e.refId, due_date: e.dueDate })
+    )
+  );
   const removedReminderIds: string[] = [];
   const kept: Reminder[] = [];
   for (const r of db.reminders) {
@@ -295,6 +320,15 @@ export function runDailyMaintenance(
       if (svc) {
         if (SERVICE_PENDING_TYPES.includes(r.type)) stale = svc.status !== "pending";
         else if (r.type === "service_void") stale = svc.status === "done" || svc.status === "paid";
+        if (
+          !stale &&
+          svc.status === "pending" &&
+          (SERVICE_PENDING_TYPES.includes(r.type) || r.type === "service_void")
+        ) {
+          const moved = r.due_date >= today && !expectedKeys.has(reminderKey(r));
+          const pulledEarly = svc.km_triggered === true && r.type === "service_reminder_7d";
+          stale = moved || pulledEarly;
+        }
       }
       const loan = loanById.get(r.ref_id);
       if (loan && (r.type === "emi_3d" || r.type === "emi_1d" || r.type === "emi_due")) {
@@ -327,6 +361,8 @@ export function runDailyMaintenance(
       status: "pending",
       channel: null,
       sent_at: null,
+      opened_at: null,
+      opened_channel: null,
       message_text: renderBilingualMessage(db.templates, exp.type, {
         customer_name: customer.name,
         settings: db.settings,
@@ -337,12 +373,17 @@ export function runDailyMaintenance(
   }
 
   return {
-    db: { ...working, reminders: [...addedReminders, ...kept] },
+    db: {
+      ...working,
+      reminders: [...addedReminders, ...kept],
+      activity: addedActivity.length > 0 ? [...addedActivity, ...working.activity] : working.activity,
+    },
     result: {
       voidedServiceIds,
       rolledLoans,
       addedReminders,
       removedReminderIds,
+      addedActivity,
       voidedServicesCount: voidedServiceIds.length,
       rolledLoansCount: rolledLoans.length,
       generatedRemindersCount: addedReminders.length,

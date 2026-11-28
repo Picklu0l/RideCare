@@ -1,4 +1,5 @@
 import type {
+  ActivityEntry,
   AppSettings,
   Customer,
   Loan,
@@ -8,6 +9,7 @@ import type {
   ServiceRecord,
 } from "@/types/ridecare";
 import { DEFAULT_TEMPLATES } from "@/lib/templates";
+import { makeActivity } from "@/lib/activity-entry";
 import {
   VOID_SERVICE_CHARGE,
   generateScootyServices,
@@ -276,6 +278,7 @@ export function createSeedDatabase(): RideCareDatabase {
   const scooties: Scooty[] = [];
   const services: ServiceRecord[] = [];
   const loans: Loan[] = [];
+  const activity: ActivityEntry[] = [];
 
   seeds.forEach((seed, i) => {
     const n = i + 1;
@@ -292,6 +295,7 @@ export function createSeedDatabase(): RideCareDatabase {
       id: `scooty-${n}`,
       customer_id: customer.id,
       ...seed.scooty,
+      km_updated_at: seed.scooty.last_km > 0 ? addDays(today, -1) : null,
       created_at: seed.scooty.delivery_date + "T10:00:00.000Z",
     };
     customers.push(customer);
@@ -302,7 +306,38 @@ export function createSeedDatabase(): RideCareDatabase {
       services.push({ ...svc, id: `svc-${n}-${svc.number}`, ...override });
     });
 
+    if (seed.scooty.last_km > 0) {
+      activity.push(
+        makeActivity(
+          {
+            customer_id: customer.id,
+            scooty_id: scooty.id,
+            kind: "odometer",
+            title: `Odometer set to ${seed.scooty.last_km.toLocaleString("en-IN")} km`,
+            detail: "Recorded at the showroom.",
+          },
+          `${addDays(today, -1)}T11:15:00.000Z`
+        )
+      );
+    }
+
     if (seed.loan) {
+      for (let i = 1; i <= Math.min(seed.loan.paid, 3); i += 1) {
+        const emiNo = seed.loan.paid - i + 1;
+        const when = addMonthsSafe(seed.loan.nextEmi, -i);
+        activity.push(
+          makeActivity(
+            {
+              customer_id: customer.id,
+              scooty_id: scooty.id,
+              kind: "emi_paid",
+              title: `EMI ${emiNo} of ${seed.loan.tenure} paid`,
+              detail: `${seed.loan.company} · ₹${seed.loan.amount.toLocaleString("en-IN")} · due ${when}`,
+            },
+            `${when}T12:00:00.000Z`
+          )
+        );
+      }
       const emiDay = Number(seed.loan.nextEmi.slice(8, 10));
       loans.push({
         id: `loan-${n}`,
@@ -328,6 +363,7 @@ export function createSeedDatabase(): RideCareDatabase {
     services,
     loans,
     reminders: [],
+    activity,
     templates,
     settings,
   };

@@ -95,6 +95,7 @@ async function handleCron(request: NextRequest) {
         services: (services || []) as ServiceRecord[],
         loans: (loans || []) as Loan[],
         reminders: (reminders || []) as Reminder[],
+        activity: [],
         templates: (templates || []) as MessageTemplate[],
         settings,
       };
@@ -113,6 +114,9 @@ async function handleCron(request: NextRequest) {
             status: loan.status,
           })
           .eq("id", loan.id);
+      }
+      if (result.addedActivity.length > 0) {
+        await admin.from("activity_log").insert(result.addedActivity);
       }
       if (result.removedReminderIds.length > 0) {
         await admin.from("reminders").delete().in("id", result.removedReminderIds);

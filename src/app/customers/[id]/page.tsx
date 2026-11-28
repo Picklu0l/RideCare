@@ -6,11 +6,15 @@ import { useParams, useRouter } from "next/navigation";
 import {
   ArrowLeft,
   ArrowRight,
+  BadgeCheck,
   Bike,
   Check,
   CircleDashed,
+  CircleSlash,
   Gauge,
   Landmark,
+  PackageCheck,
+  Wrench,
   Mail,
   MapPin,
   MessageCircle,
@@ -41,13 +45,40 @@ import { REMINDER_TYPE_META, splitBilingualMessage } from "@/lib/templates";
 import { LoanFields, initialLoanForm, loanFormToInput, validateLoanForm } from "@/components/loan-fields";
 import { LoanProgress } from "@/components/loan-progress";
 import { formatRupees } from "@/lib/loan";
+import { buildTimeline, type TimelineItem } from "@/lib/activity";
 import {
   buildWhatsAppUrl,
   cn,
+  dateInIndia,
   formatDisplayDate,
   formatShortDate,
 } from "@/lib/utils";
 import type { ServiceRecord } from "@/types/ridecare";
+
+const ACTIVITY_LOOK: Record<
+  TimelineItem["kind"],
+  { icon: React.ComponentType<{ className?: string }>; tone: string }
+> = {
+  delivery: { icon: PackageCheck, tone: "bg-emerald-50 text-emerald-700" },
+  service_done: { icon: Wrench, tone: "bg-emerald-50 text-emerald-700" },
+  service_paid: { icon: Wrench, tone: "bg-amber-50 text-amber-700" },
+  service_void: { icon: CircleSlash, tone: "bg-rose-50 text-rose-700" },
+  service_due_km: { icon: Gauge, tone: "bg-amber-50 text-amber-700" },
+  odometer: { icon: Gauge, tone: "bg-sky-50 text-sky-700" },
+  loan_added: { icon: Landmark, tone: "bg-brand-soft text-brand" },
+  emi_paid: { icon: BadgeCheck, tone: "bg-brand-soft text-brand" },
+  loan_closed: { icon: BadgeCheck, tone: "bg-emerald-50 text-emerald-700" },
+  message: { icon: MessageSquareText, tone: "bg-violet-50 text-violet-700" },
+};
+
+function formatClock(iso: string): string {
+  return new Intl.DateTimeFormat("en-IN", {
+    timeZone: "Asia/Kolkata",
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+  }).format(new Date(iso));
+}
 
 function SectionHeading({
   title,
@@ -120,6 +151,12 @@ export default function CustomerDetailPage() {
     return [...ahead, ...behind];
   }, [db.reminders, params.id, today]);
   const [showAllHistory, setShowAllHistory] = useState(false);
+  const [showAllActivity, setShowAllActivity] = useState(false);
+  const timeline = useMemo(() => buildTimeline(db, params.id), [db, params.id]);
+  const nextKmService = useMemo(
+    () => services.find((svc) => svc.status === "pending"),
+    [services]
+  );
 
   const [editOpen, setEditOpen] = useState(false);
   const [editName, setEditName] = useState("");
@@ -135,7 +172,6 @@ export default function CustomerDetailPage() {
   const [loanModalOpen, setLoanModalOpen] = useState(false);
   const [loanForm, setLoanForm] = useState(() => initialLoanForm(today));
 
-  const [editingKm, setEditingKm] = useState(false);
   const [kmInput, setKmInput] = useState("");
 
   if (loading) {
@@ -300,47 +336,64 @@ export default function CustomerDetailPage() {
                     <div className="text-[10.5px] font-bold uppercase tracking-[0.12em] text-[#9d9cbb]">
                       Odometer
                     </div>
-                    {editingKm ? (
-                      <form
-                        className="mt-1 flex items-center gap-1.5"
-                        onSubmit={async (e) => {
-                          e.preventDefault();
-                          await updateScootyKm(scooty.id, Number(kmInput) || 0);
-                          setEditingKm(false);
-                        }}
-                      >
-                        <input
-                          autoFocus
-                          type="number"
-                          inputMode="numeric"
-                          value={kmInput}
-                          onChange={(e) => setKmInput(e.target.value)}
-                          className="h-7 w-20 rounded-md bg-white px-2 text-sm font-bold text-ink focus:outline-none"
-                        />
-                        <button
-                          type="submit"
-                          className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-md bg-accent text-side"
-                          aria-label="Save odometer"
-                        >
-                          <Check className="h-4 w-4" />
-                        </button>
-                      </form>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setKmInput(String(scooty.last_km));
-                          setEditingKm(true);
-                        }}
-                        className="mt-1 flex cursor-pointer items-center gap-1.5 text-sm font-bold hover:text-accent"
-                      >
-                        <Gauge className="h-3.5 w-3.5" />
-                        {scooty.last_km.toLocaleString("en-IN")} km
-                        <PencilLine className="h-3 w-3 opacity-60" />
-                      </button>
-                    )}
+                    <div className="mt-1 flex items-center gap-1.5 text-sm font-bold">
+                      <Gauge className="h-3.5 w-3.5" />
+                      {scooty.last_km.toLocaleString("en-IN")} km
+                    </div>
+                    <div className="mt-0.5 text-[11px] text-[#9d9cbb]">
+                      {scooty.km_updated_at
+                        ? `Updated ${formatDisplayDate(scooty.km_updated_at)}`
+                        : "Not updated yet"}
+                    </div>
                   </div>
                 </div>
+              </div>
+
+              <div className="border-b border-line p-5 sm:p-6">
+                <SectionHeading
+                  title="Odometer"
+                  subtitle={
+                    nextKmService && scooty.last_km >= nextKmService.km_target
+                      ? `${nextKmService.km_target.toLocaleString("en-IN")} km reached, so free service ${nextKmService.number} is due now.`
+                      : nextKmService
+                      ? `${Math.max(nextKmService.km_target - scooty.last_km, 0).toLocaleString("en-IN")} km to free service ${nextKmService.number} (${nextKmService.km_target.toLocaleString("en-IN")} km). Reaching it makes that service due right away.`
+                      : "All free services are settled."
+                  }
+                />
+                <form
+                  className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end"
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    const km = Number(kmInput);
+                    if (!Number.isFinite(km) || kmInput.trim() === "" || km < 0) {
+                      notify({ title: "Enter the current km", variant: "error" });
+                      return;
+                    }
+                    await updateScootyKm(scooty.id, Math.round(km));
+                    setKmInput("");
+                  }}
+                >
+                  <div className="flex-1 sm:max-w-xs">
+                    <Label htmlFor="odo-km">Set current km</Label>
+                    <Input
+                      id="odo-km"
+                      type="number"
+                      inputMode="numeric"
+                      min={0}
+                      placeholder={`Last: ${scooty.last_km.toLocaleString("en-IN")} km`}
+                      value={kmInput}
+                      onChange={(e) => setKmInput(e.target.value)}
+                    />
+                  </div>
+                  <Button type="submit" className="h-11 sm:h-10">
+                    <Gauge className="h-4 w-4" />
+                    Update km
+                  </Button>
+                </form>
+                <p className="mt-2.5 text-xs text-muted">
+                  Last reading {scooty.last_km.toLocaleString("en-IN")} km
+                  {scooty.km_updated_at ? ` on ${formatDisplayDate(scooty.km_updated_at)}` : ""}.
+                </p>
               </div>
 
               <div className="p-5 sm:p-6">
@@ -558,6 +611,62 @@ export default function CustomerDetailPage() {
           </Card>
         </div>
       </div>
+
+      <Card className="overflow-hidden">
+        <div className="p-5 sm:p-6">
+          <SectionHeading
+            title="Activity"
+            subtitle="Delivery, services, odometer, loan and messages in time order, newest first"
+          />
+        </div>
+        {timeline.length === 0 ? (
+          <EmptyState icon={<CircleDashed className="h-5 w-5" />} title="No activity yet" />
+        ) : (
+          <ol className="border-t border-line px-5 py-2 sm:px-6">
+            {(showAllActivity ? timeline : timeline.slice(0, 8)).map((item, idx, list) => {
+              const look = ACTIVITY_LOOK[item.kind];
+              const Icon = look.icon;
+              const day = item.hasTime ? dateInIndia(item.at) : item.at.slice(0, 10);
+              return (
+                <li key={item.id} className="relative flex gap-3.5 py-3.5">
+                  {idx < list.length - 1 && (
+                    <span className="absolute bottom-0 left-[17px] top-[3.1rem] w-px bg-line" />
+                  )}
+                  <span
+                    className={cn(
+                      "relative z-10 flex h-9 w-9 shrink-0 items-center justify-center rounded-full",
+                      look.tone
+                    )}
+                  >
+                    <Icon className="h-4 w-4" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+                      <span className="text-[14px] font-bold text-ink">{item.title}</span>
+                      <span className="text-xs tabular-nums text-muted">
+                        {formatDisplayDate(day)}
+                        {item.hasTime ? `, ${formatClock(item.at)}` : ""}
+                      </span>
+                    </div>
+                    {item.detail && (
+                      <p className="mt-0.5 break-words text-[13px] text-muted">{item.detail}</p>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
+          </ol>
+        )}
+        {timeline.length > 8 && (
+          <button
+            type="button"
+            onClick={() => setShowAllActivity((v) => !v)}
+            className="h-12 w-full cursor-pointer border-t border-line text-[13px] font-bold text-brand hover:bg-surface-2"
+          >
+            {showAllActivity ? "Show fewer" : `Show all ${timeline.length}`}
+          </button>
+        )}
+      </Card>
 
       <Card className="overflow-hidden">
         <div className="p-5 sm:p-6">

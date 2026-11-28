@@ -109,3 +109,26 @@ export function normalizeLoan(raw: Partial<Loan> & { id: string }): Loan {
     created_at: raw.created_at || new Date().toISOString(),
   };
 }
+
+export interface LoanRollEvent {
+  emiDate: string;
+  emiNo: number;
+  closed: boolean;
+}
+
+/** Same as rollLoanToToday, also returning each EMI that was counted. */
+export function rollLoanWithEvents(
+  loan: Loan,
+  today: string
+): { loan: Loan; events: LoanRollEvent[] } {
+  const events: LoanRollEvent[] = [];
+  let current = loan;
+  let guard = 0;
+  while (current.status === "active" && current.next_emi_date < today && guard < 600) {
+    const next = advanceLoanOneCycle(current);
+    events.push({ emiDate: current.next_emi_date, emiNo: next.emis_paid, closed: next.status === "closed" });
+    current = next;
+    guard += 1;
+  }
+  return { loan: current, events };
+}

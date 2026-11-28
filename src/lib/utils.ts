@@ -121,3 +121,13 @@ export function generateUuid(): string {
     return v.toString(16);
   });
 }
+
+/** The calendar date (Asia/Kolkata) on which an ISO timestamp falls. */
+export function dateInIndia(iso: string, timeZone = "Asia/Kolkata"): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date(iso));
+}

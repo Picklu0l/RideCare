@@ -188,3 +188,35 @@ export function splitBilingualMessage(messageText: string): { en: string; bn: st
   }
   return { en: messageText.trim(), bn: "" };
 }
+
+const BN_DIGITS = ["০", "১", "২", "৩", "৪", "৫", "৬", "৭", "৮", "৯"];
+const toBnNumber = (n: number) =>
+  String(n)
+    .split("")
+    .map((d) => BN_DIGITS[Number(d)] ?? d)
+    .join("");
+
+/** Joins several same-day reminders for one person into one English + বাংলা message. */
+export function buildCombinedMessage(
+  customerName: string,
+  businessName: string,
+  messages: string[]
+): string {
+  const escaped = customerName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const enGreeting = new RegExp(`^(Hello|Hi|Dear) ${escaped}[,!]\\s*`);
+  const bnGreeting = new RegExp(`^নমস্কার ${escaped}[,!]\\s*`);
+  const upperFirst = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
+  const parts = messages.map(splitBilingualMessage).map((p) => ({
+    en: upperFirst(p.en.replace(enGreeting, "")),
+    bn: p.bn.replace(bnGreeting, ""),
+  }));
+  const en = [
+    `Hello ${customerName}, ${parts.length} updates from ${businessName}:`,
+    ...parts.map((p, i) => `${i + 1}. ${p.en}`),
+  ].join("\n\n");
+  const bn = [
+    `নমস্কার ${customerName}, ${businessName} থেকে ${toBnNumber(parts.length)}টি বার্তা:`,
+    ...parts.map((p, i) => `${toBnNumber(i + 1)}. ${p.bn || p.en}`),
+  ].join("\n\n");
+  return `${en}\n\nবাংলা:\n${bn}`;
+}

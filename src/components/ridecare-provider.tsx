@@ -17,6 +17,8 @@ import {
   type MaintenanceResult,
 } from "@/lib/schedule";
 import { DEFAULT_TEMPLATES, renderBilingualMessage } from "@/lib/templates";
+import { applyOdometer } from "@/lib/activity";
+import { makeActivity } from "@/lib/activity-entry";
 import { advanceLoanOneCycle, buildLoan, formatRupees, loanProgressLabel } from "@/lib/loan";
 import {
   formatDisplayDate,
@@ -24,6 +26,7 @@ import {
   todayISO,
 } from "@/lib/utils";
 import type {
+  ActivityEntry,
   AddDeliveryInput,
   AppSettings,
   Customer,
@@ -90,6 +93,12 @@ interface RideCareContextValue {
     status: ReminderStatus,
     channel?: ReminderChannel
   ) => Promise<void>;
+  markRemindersStatus: (
+    ids: string[],
+    status: ReminderStatus,
+    channel?: ReminderChannel
+  ) => Promise<void>;
+  markRemindersOpened: (ids: string[], channel: "whatsapp" | "sms") => Promise<void>;
   sendReminderEmail: (id: string) => Promise<void>;
   createQuickReminder: (
     customerId: string,
@@ -123,6 +132,7 @@ const EMPTY_DB: RideCareDatabase = {
   services: [],
   loans: [],
   reminders: [],
+  activity: [],
   templates: DEFAULT_TEMPLATES.map((t) => ({ ...t, updated_at: "" })),
   settings: {
     id: "default",
@@ -199,6 +209,7 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
           { data: services },
           { data: loans },
           { data: reminders },
+          { data: activity },
           { data: templates },
           { data: settingsRows },
         ] = await Promise.all([
@@ -207,6 +218,7 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
           supabase.from("services").select("*").order("due_date", { ascending: true }),
           supabase.from("loans").select("*").order("next_emi_date", { ascending: true }),
           supabase.from("reminders").select("*").order("due_date", { ascending: false }),
+          supabase.from("activity_log").select("*").order("occurred_at", { ascending: false }).limit(500),
           supabase.from("templates").select("*"),
           supabase.from("settings").select("*").limit(1),
         ]);
@@ -218,6 +230,7 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
           services: (services || []) as ServiceRecord[],
           loans: (loans || []) as Loan[],
           reminders: (reminders || []) as Reminder[],
+          activity: (activity || []) as ActivityEntry[],
           templates:
             templates && templates.length > 0
               ? (templates as MessageTemplate[])
@@ -338,6 +351,9 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
         })
         .eq("id", loan.id);
     }
+    if (result.addedActivity.length > 0) {
+      await supabase.from("activity_log").insert(result.addedActivity);
+    }
     if (result.removedReminderIds.length > 0) {
       await supabase.from("reminders").delete().in("id", result.removedReminderIds);
     }
@@ -383,12 +399,23 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
         );
       }
 
+      const loanEntry = newLoan
+        ? makeActivity({
+            customer_id: customer.id,
+            scooty_id: scooty.id,
+            kind: "loan_added",
+            title: `${newLoan.company} loan added`,
+            detail: `${formatRupees(newLoan.emi_amount)} a month for ${newLoan.tenure_months} months`,
+          })
+        : null;
+
       const candidate: RideCareDatabase = {
         ...current,
         customers: [customer, ...current.customers],
         scooties: [scooty, ...current.scooties],
         services: [...current.services, ...newServices],
         loans: newLoan ? [newLoan, ...current.loans] : current.loans,
+        activity: loanEntry ? [loanEntry, ...current.activity] : current.activity,
       };
       const { db: nextDb, result } = runDailyMaintenance(candidate, todayISO());
 
@@ -406,6 +433,7 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
         if (newLoan) {
           const { error: lnErr } = await supabase.from("loans").insert(newLoan);
           if (lnErr) throw lnErr;
+          if (loanEntry) await supabase.from("activity_log").insert(loanEntry);
         }
         await pushMaintenanceToSupabase(result);
       }
@@ -474,12 +502,11 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
   const updateScootyKm = useCallback(
     async (scootyId: string, lastKm: number) => {
       const current = dbRef.current;
-      const nextDb: RideCareDatabase = {
-        ...current,
-        scooties: current.scooties.map((s) =>
-          s.id === scootyId ? { ...s, last_km: lastKm } : s
-        ),
-      };
+      const today = todayISO();
+      const update = applyOdometer(current, scootyId, lastKm, today);
+      if (!update) return;
+      const { db: nextDb, result } = runDailyMaintenance(update.db, today);
+
       if (!supabaseMode) {
         await persistLocalDb(nextDb);
       } else {
@@ -487,13 +514,29 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
         const supabase = createSupabaseBrowserClient();
         const { error } = await supabase
           .from("scooties")
-          .update({ last_km: lastKm })
+          .update({ last_km: lastKm, km_updated_at: today })
           .eq("id", scootyId);
         if (error) throw error;
+        for (const svc of update.dueNow) {
+          await supabase
+            .from("services")
+            .update({ due_date: svc.due_date, km_triggered: true })
+            .eq("id", svc.id);
+        }
+        await supabase.from("activity_log").insert(update.entries);
+        await pushMaintenanceToSupabase(result);
       }
-      notify({ title: "Odometer updated", variant: "success" });
+      if (update.dueNow.length > 0) {
+        notify({
+          title: `Free service ${update.dueNow.map((s) => s.number).join(", ")} is due now`,
+          description: `${lastKm.toLocaleString("en-IN")} km reached before the month date.`,
+          variant: "success",
+        });
+      } else {
+        notify({ title: "Odometer updated", variant: "success" });
+      }
     },
-    [notify, persistLocalDb, supabaseMode]
+    [notify, persistLocalDb, pushMaintenanceToSupabase, supabaseMode]
   );
 
   const completeService = useCallback(
@@ -525,7 +568,7 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
         scooties: scooty
           ? current.scooties.map((sc) =>
               sc.id === scooty.id && opts.kmAtService > sc.last_km
-                ? { ...sc, last_km: opts.kmAtService }
+                ? { ...sc, last_km: opts.kmAtService, km_updated_at: opts.doneDate }
                 : sc
             )
           : current.scooties,
@@ -551,7 +594,7 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
         if (scooty && opts.kmAtService > scooty.last_km) {
           await supabase
             .from("scooties")
-            .update({ last_km: opts.kmAtService })
+            .update({ last_km: opts.kmAtService, km_updated_at: opts.doneDate })
             .eq("id", scooty.id);
         }
         await pushMaintenanceToSupabase(result);
@@ -579,7 +622,18 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
         input
       );
 
-      const candidate: RideCareDatabase = { ...current, loans: [loan, ...current.loans] };
+      const loanEntry = makeActivity({
+        customer_id: loan.customer_id,
+        scooty_id: loan.scooty_id,
+        kind: "loan_added",
+        title: `${loan.company} loan added`,
+        detail: `${formatRupees(loan.emi_amount)} a month for ${loan.tenure_months} months, ${loan.emis_paid} paid already`,
+      });
+      const candidate: RideCareDatabase = {
+        ...current,
+        loans: [loan, ...current.loans],
+        activity: [loanEntry, ...current.activity],
+      };
       const { db: nextDb, result } = runDailyMaintenance(candidate, todayISO());
 
       if (!supabaseMode) {
@@ -589,6 +643,7 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
         const supabase = createSupabaseBrowserClient();
         const { error } = await supabase.from("loans").insert(loan);
         if (error) throw error;
+        await supabase.from("activity_log").insert(loanEntry);
         await pushMaintenanceToSupabase(result);
       }
       notify({
@@ -607,9 +662,20 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
       if (!loan || loan.status !== "active") return;
 
       const advanced = advanceLoanOneCycle(loan);
+      const paidEntry = makeActivity({
+        customer_id: loan.customer_id,
+        scooty_id: loan.scooty_id,
+        kind: advanced.status === "closed" ? "loan_closed" : "emi_paid",
+        title:
+          advanced.status === "closed"
+            ? `Loan closed: all ${loan.tenure_months} EMIs paid`
+            : `EMI ${advanced.emis_paid} of ${loan.tenure_months} marked paid`,
+        detail: `${loan.company} · ${formatRupees(loan.emi_amount)}`,
+      });
       const candidate: RideCareDatabase = {
         ...current,
         loans: current.loans.map((l) => (l.id === loanId ? advanced : l)),
+        activity: [paidEntry, ...current.activity],
       };
       const { db: nextDb, result } = runDailyMaintenance(candidate, todayISO());
 
@@ -627,6 +693,7 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
           })
           .eq("id", loanId);
         if (error) throw error;
+        await supabase.from("activity_log").insert(paidEntry);
         await pushMaintenanceToSupabase(result);
       }
       notify(
@@ -649,9 +716,19 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
   const closeLoan = useCallback(
     async (loanId: string) => {
       const current = dbRef.current;
+      const target = current.loans.find((l) => l.id === loanId);
+      if (!target) return;
+      const closedEntry = makeActivity({
+        customer_id: target.customer_id,
+        scooty_id: target.scooty_id,
+        kind: "loan_closed",
+        title: `${target.company} loan closed manually`,
+        detail: `${target.emis_paid} of ${target.tenure_months} EMIs were paid`,
+      });
       const candidate: RideCareDatabase = {
         ...current,
         loans: current.loans.map((l) => (l.id === loanId ? { ...l, status: "closed" } : l)),
+        activity: [closedEntry, ...current.activity],
       };
       const { db: nextDb, result } = runDailyMaintenance(candidate, todayISO());
       if (!supabaseMode) {
@@ -664,6 +741,7 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
           .update({ status: "closed" })
           .eq("id", loanId);
         if (error) throw error;
+        await supabase.from("activity_log").insert(closedEntry);
         await pushMaintenanceToSupabase(result);
       }
       notify({ title: "Loan marked closed" });
@@ -696,16 +774,62 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
     [notify, persistLocalDb, supabaseMode]
   );
 
-  const markReminderStatus = useCallback(
-    async (id: string, status: ReminderStatus, channel: ReminderChannel = null) => {
+  const markRemindersStatus = useCallback(
+    async (ids: string[], status: ReminderStatus, channel: ReminderChannel = null) => {
+      if (ids.length === 0) return;
+      const idSet = new Set(ids);
       const current = dbRef.current;
       const sentAt = status === "sent" ? new Date().toISOString() : null;
+      const patch =
+        status === "pending"
+          ? { status, channel, sent_at: sentAt, opened_at: null, opened_channel: null }
+          : { status, channel, sent_at: sentAt };
+      const nextDb: RideCareDatabase = {
+        ...current,
+        reminders: current.reminders.map((r) => (idSet.has(r.id) ? { ...r, ...patch } : r)),
+      };
+      if (!supabaseMode) {
+        await persistLocalDb(nextDb);
+      } else {
+        setDb(nextDb);
+        const supabase = createSupabaseBrowserClient();
+        const { error } = await supabase.from("reminders").update(patch).in("id", ids);
+        if (error) throw error;
+      }
+      const many = ids.length > 1 ? ` (${ids.length})` : "";
+      notify({
+        title:
+          status === "sent"
+            ? `Marked sent${many}${channel ? ` via ${channel}` : ""}`
+            : status === "skipped"
+            ? `Reminder skipped${many}`
+            : "Moved back to pending",
+        variant: status === "sent" ? "success" : "default",
+      });
+    },
+    [notify, persistLocalDb, supabaseMode]
+  );
+
+  const markReminderStatus = useCallback(
+    (id: string, status: ReminderStatus, channel: ReminderChannel = null) =>
+      markRemindersStatus([id], status, channel),
+    [markRemindersStatus]
+  );
+
+  const markRemindersOpened = useCallback(
+    async (ids: string[], channel: "whatsapp" | "sms") => {
+      const idSet = new Set(ids);
+      const openedAt = new Date().toISOString();
+      const current = dbRef.current;
       const nextDb: RideCareDatabase = {
         ...current,
         reminders: current.reminders.map((r) =>
-          r.id === id ? { ...r, status, channel, sent_at: sentAt } : r
+          idSet.has(r.id) && r.status === "pending"
+            ? { ...r, opened_at: openedAt, opened_channel: channel }
+            : r
         ),
       };
+      // The link opens immediately; saving happens behind it and never blocks the tap.
       if (!supabaseMode) {
         await persistLocalDb(nextDb);
       } else {
@@ -713,21 +837,12 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
         const supabase = createSupabaseBrowserClient();
         const { error } = await supabase
           .from("reminders")
-          .update({ status, channel, sent_at: sentAt })
-          .eq("id", id);
+          .update({ opened_at: openedAt, opened_channel: channel })
+          .in("id", ids);
         if (error) throw error;
       }
-      notify({
-        title:
-          status === "sent"
-            ? `Marked sent${channel ? ` via ${channel}` : ""}`
-            : status === "skipped"
-            ? "Reminder skipped"
-            : "Moved back to pending",
-        variant: status === "sent" ? "success" : "default",
-      });
     },
-    [notify, persistLocalDb, supabaseMode]
+    [persistLocalDb, supabaseMode]
   );
 
   const sendReminderEmail = useCallback(
@@ -959,6 +1074,8 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
     closeLoan,
     updateReminderText,
     markReminderStatus,
+    markRemindersStatus,
+    markRemindersOpened,
     sendReminderEmail,
     createQuickReminder,
     updateSettings,

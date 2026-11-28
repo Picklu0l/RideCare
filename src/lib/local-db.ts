@@ -12,7 +12,11 @@ export function readLocalDb(): RideCareDatabase {
       const raw = fs.readFileSync(/*turbopackIgnore: true*/ DB_PATH, "utf8");
       const parsed = JSON.parse(raw) as RideCareDatabase;
       if (parsed && Array.isArray(parsed.customers) && parsed.settings) {
-        return { ...parsed, loans: (parsed.loans || []).map(normalizeLoan) };
+        return {
+          ...parsed,
+          loans: (parsed.loans || []).map(normalizeLoan),
+          activity: parsed.activity || [],
+        };
       }
     }
   } catch {

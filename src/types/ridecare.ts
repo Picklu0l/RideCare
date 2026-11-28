@@ -35,6 +35,7 @@ export interface Scooty {
   chassis_no: string;
   delivery_date: string; // YYYY-MM-DD
   last_km: number;
+  km_updated_at?: string | null; // YYYY-MM-DD
   notes: string;
   created_at: string;
 }
@@ -49,6 +50,7 @@ export interface ServiceRecord {
   done_date: string | null;
   km_at_service: number | null;
   charge: number;
+  km_triggered?: boolean; // became due early because the odometer reached km_target
   created_at: string;
 }
 
@@ -77,8 +79,27 @@ export interface Reminder {
   status: ReminderStatus;
   channel: ReminderChannel;
   sent_at: string | null;
+  opened_at?: string | null; // WhatsApp / SMS was opened for this reminder (ISO)
+  opened_channel?: ReminderChannel;
   message_text: string;
   created_at: string;
+}
+
+export type ActivityKind =
+  | "odometer"
+  | "service_due_km"
+  | "loan_added"
+  | "emi_paid"
+  | "loan_closed";
+
+export interface ActivityEntry {
+  id: string;
+  customer_id: string;
+  scooty_id: string | null;
+  kind: ActivityKind;
+  title: string;
+  detail: string;
+  occurred_at: string; // ISO timestamp
 }
 
 export interface MessageTemplate {
@@ -106,6 +127,7 @@ export interface RideCareDatabase {
   services: ServiceRecord[];
   loans: Loan[];
   reminders: Reminder[];
+  activity: ActivityEntry[];
   templates: MessageTemplate[];
   settings: AppSettings;
 }
