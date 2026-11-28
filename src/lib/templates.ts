@@ -1,5 +1,6 @@
 import type { AppSettings, MessageTemplate, ReminderType } from "@/types/ridecare";
 import { formatDisplayDate } from "@/lib/utils";
+import { formatRupees } from "@/lib/loan";
 
 export const DEFAULT_TEMPLATES: Omit<MessageTemplate, "updated_at">[] = [
   {
@@ -78,25 +79,25 @@ export const DEFAULT_TEMPLATES: Omit<MessageTemplate, "updated_at">[] = [
     type: "emi_3d",
     label: "Loan EMI Reminder (3 Days Before)",
     text_en:
-      "EMI Reminder from {business_name}: Your {company} loan EMI for {model} ({reg_no}) is coming up in 3 days on {emi_date}. Please keep your account funded to avoid late charges.",
+      "EMI Reminder from {business_name}: Your {company} loan EMI of {emi_amount} (EMI {emi_no} of {tenure}) for {model} ({reg_no}) is coming up in 3 days on {emi_date}. Please keep your account funded to avoid late charges.",
     text_bn:
-      "{business_name} থেকে EMI রিমাইন্ডার: আপনার {model} ({reg_no})-এর {company} লোনের EMI আগামী ৩ দিনের মধ্যে {emi_date} তারিখে রয়েছে। লেট চার্জ এড়াতে অ্যাকাউন্টে ব্যালেন্স রাখুন।",
+      "{business_name} থেকে EMI রিমাইন্ডার: আপনার {model} ({reg_no})-এর {company} লোনের {emi_amount} EMI ({tenure}টির মধ্যে {emi_no} নম্বর) আগামী ৩ দিনের মধ্যে {emi_date} তারিখে রয়েছে। লেট চার্জ এড়াতে অ্যাকাউন্টে ব্যালেন্স রাখুন।",
   },
   {
     type: "emi_1d",
     label: "Loan EMI Reminder (1 Day Before)",
     text_en:
-      "EMI Reminder from {business_name}: Your {company} loan EMI for {model} ({reg_no}) is due tomorrow ({emi_date}). Please ensure sufficient balance.",
+      "EMI Reminder from {business_name}: Your {company} loan EMI of {emi_amount} (EMI {emi_no} of {tenure}) for {model} ({reg_no}) is due tomorrow ({emi_date}). Please ensure sufficient balance.",
     text_bn:
-      "{business_name} থেকে EMI রিমাইন্ডার: আপনার {model} ({reg_no})-এর {company} লোনের EMI আগামীকাল ({emi_date})। অনুগ্রহ করে অ্যাকাউন্টে পর্যাপ্ত ব্যালেন্স রাখুন।",
+      "{business_name} থেকে EMI রিমাইন্ডার: আপনার {model} ({reg_no})-এর {company} লোনের {emi_amount} EMI ({tenure}টির মধ্যে {emi_no} নম্বর) আগামীকাল ({emi_date})। অনুগ্রহ করে অ্যাকাউন্টে পর্যাপ্ত ব্যালেন্স রাখুন।",
   },
   {
     type: "emi_due",
     label: "Loan EMI Due Today",
     text_en:
-      "Hello {customer_name}, your {company} loan EMI for {model} ({reg_no}) is due today ({emi_date}). Thank you!",
+      "Hello {customer_name}, your {company} loan EMI of {emi_amount} (EMI {emi_no} of {tenure}) for {model} ({reg_no}) is due today ({emi_date}). Thank you!",
     text_bn:
-      "নমস্কার {customer_name}, আপনার {model} ({reg_no})-এর {company} লোনের EMI আজ ({emi_date}) নির্ধারিত। ধন্যবাদ!",
+      "নমস্কার {customer_name}, আপনার {model} ({reg_no})-এর {company} লোনের {emi_amount} EMI ({tenure}টির মধ্যে {emi_no} নম্বর) আজ ({emi_date}) নির্ধারিত। ধন্যবাদ!",
   },
 ];
 
@@ -131,6 +132,9 @@ export interface TemplateContext {
   grace_end_date?: string;
   emi_date?: string;
   company?: string;
+  emi_amount?: number;
+  emi_no?: number;
+  tenure?: number;
   settings: Pick<AppSettings, "business_name" | "google_review_link" | "booking_link">;
 }
 
@@ -159,6 +163,9 @@ export function renderBilingualMessage(
     grace_end_date: ctx.grace_end_date ? formatDisplayDate(ctx.grace_end_date) : "",
     emi_date: ctx.emi_date ? formatDisplayDate(ctx.emi_date) : "",
     company: ctx.company || "Finance",
+    emi_amount: formatRupees(ctx.emi_amount ?? 0),
+    emi_no: String(ctx.emi_no ?? ""),
+    tenure: String(ctx.tenure ?? ""),
     business_name: ctx.settings.business_name || "RideCare Motors",
     google_review_link: ctx.settings.google_review_link || "https://g.page/review",
     booking_link: ctx.settings.booking_link || "https://ridecare.example.com/book",

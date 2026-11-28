@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { RideCareDatabase } from "@/types/ridecare";
 import { createSeedDatabase } from "@/lib/seed-data";
+import { normalizeLoan } from "@/lib/loan";
 
 const DB_PATH = process.env.RIDECARE_LOCAL_DB_PATH || "/tmp/ridecare-v1-local-db.json";
 
@@ -11,7 +12,7 @@ export function readLocalDb(): RideCareDatabase {
       const raw = fs.readFileSync(/*turbopackIgnore: true*/ DB_PATH, "utf8");
       const parsed = JSON.parse(raw) as RideCareDatabase;
       if (parsed && Array.isArray(parsed.customers) && parsed.settings) {
-        return parsed;
+        return { ...parsed, loans: (parsed.loans || []).map(normalizeLoan) };
       }
     }
   } catch {

@@ -38,8 +38,10 @@ import {
 import { computeServiceState } from "@/lib/schedule";
 import { describeService } from "@/lib/service-ui";
 import { REMINDER_TYPE_META, splitBilingualMessage } from "@/lib/templates";
+import { LoanFields, initialLoanForm, loanFormToInput, validateLoanForm } from "@/components/loan-fields";
+import { LoanProgress } from "@/components/loan-progress";
+import { formatRupees } from "@/lib/loan";
 import {
-  addDays,
   buildWhatsAppUrl,
   cn,
   formatDisplayDate,
@@ -82,6 +84,7 @@ export default function CustomerDetailPage() {
     advanceLoanEmi,
     closeLoan,
     createQuickReminder,
+    notify,
   } = useRideCare();
 
   const customer = useMemo(
@@ -99,10 +102,13 @@ export default function CustomerDetailPage() {
         : [],
     [db.services, scooty]
   );
-  const loan = useMemo(
-    () => db.loans.find((l) => l.customer_id === params.id && l.status === "active"),
-    [db.loans, params.id]
-  );
+  const loan = useMemo(() => {
+    const mine = db.loans.filter((l) => l.customer_id === params.id);
+    return (
+      mine.find((l) => l.status === "active") ??
+      [...mine].sort((a, b) => b.created_at.localeCompare(a.created_at))[0]
+    );
+  }, [db.loans, params.id]);
   const reminders = useMemo(() => {
     const mine = db.reminders.filter((r) => r.customer_id === params.id);
     const ahead = mine
@@ -127,8 +133,7 @@ export default function CustomerDetailPage() {
   const [kmAtService, setKmAtService] = useState("");
 
   const [loanModalOpen, setLoanModalOpen] = useState(false);
-  const [loanCompany, setLoanCompany] = useState("");
-  const [loanEmiDate, setLoanEmiDate] = useState(addDays(today, 30));
+  const [loanForm, setLoanForm] = useState(() => initialLoanForm(today));
 
   const [editingKm, setEditingKm] = useState(false);
   const [kmInput, setKmInput] = useState("");
@@ -209,17 +214,18 @@ export default function CustomerDetailPage() {
 
   const handleAddLoan = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!loanEmiDate) return;
+    const problem = validateLoanForm(loanForm);
+    if (problem) {
+      notify({ title: "Check the loan details", description: problem, variant: "error" });
+      return;
+    }
     await addLoan({
+      ...loanFormToInput(loanForm),
       customer_id: customer.id,
       scooty_id: scooty?.id || null,
-      company: loanCompany.trim() || "Finance",
-      loan_ref_id: "",
-      emi_day: Number(loanEmiDate.slice(8, 10)) || 5,
-      next_emi_date: loanEmiDate,
     });
     setLoanModalOpen(false);
-    setLoanCompany("");
+    setLoanForm(initialLoanForm(today));
   };
 
   const handleQuickMessage = async (type: "booking_link" | "google_review_service") => {
@@ -490,9 +496,9 @@ export default function CustomerDetailPage() {
           <Card className="p-5 sm:p-6">
             <SectionHeading
               title="Loan EMI"
-              subtitle={loan ? undefined : "No active loan"}
+              subtitle={loan ? undefined : "No loan on file"}
               action={
-                !loan ? (
+                !loan || loan.status === "closed" ? (
                   <Button size="sm" variant="outline" onClick={() => setLoanModalOpen(true)}>
                     <Plus className="h-4 w-4" />
                     Add
@@ -506,23 +512,47 @@ export default function CustomerDetailPage() {
                   <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent-ink">
                     <Landmark className="h-[18px] w-[18px]" />
                   </div>
-                  <div className="min-w-0">
-                    <div className="truncate text-[15px] font-bold">{loan.company}</div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="truncate text-[15px] font-bold">{loan.company}</div>
+                      {loan.status === "closed" && <Badge variant="emerald">Closed</Badge>}
+                    </div>
                     <div className="text-[13px] text-muted">
-                      Next EMI{" "}
-                      <span className="font-bold text-ink">{formatDisplayDate(loan.next_emi_date)}</span>
+                      <span className="font-bold tabular-nums text-ink">
+                        {formatRupees(loan.emi_amount)}
+                      </span>{" "}
+                      a month · {loan.tenure_months} months
                     </div>
                   </div>
                 </div>
-                <div className="mt-4 flex flex-wrap gap-2">
-                  <Button size="sm" variant="outline" onClick={() => advanceLoanEmi(loan.id)}>
-                    <ArrowRight className="h-4 w-4" />
-                    EMI paid, next month
-                  </Button>
-                  <Button size="sm" variant="ghost" onClick={() => closeLoan(loan.id)}>
-                    Close loan
-                  </Button>
-                </div>
+                <LoanProgress loan={loan} className="mt-4" />
+                <dl className="mt-4 grid grid-cols-2 gap-3 text-[13px]">
+                  <div>
+                    <dt className="text-xs font-semibold text-muted">Started</dt>
+                    <dd className="mt-0.5 font-bold">{formatDisplayDate(loan.start_date)}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs font-semibold text-muted">
+                      {loan.status === "closed" ? "Last EMI" : "Next EMI"}
+                    </dt>
+                    <dd className="mt-0.5 font-bold">{formatDisplayDate(loan.next_emi_date)}</dd>
+                  </div>
+                </dl>
+                {loan.status === "active" ? (
+                  <div className="mt-4 flex flex-wrap gap-2">
+                    <Button size="sm" variant="outline" onClick={() => advanceLoanEmi(loan.id)}>
+                      <ArrowRight className="h-4 w-4" />
+                      Mark EMI paid
+                    </Button>
+                    <Button size="sm" variant="ghost" onClick={() => closeLoan(loan.id)}>
+                      Close loan
+                    </Button>
+                  </div>
+                ) : (
+                  <p className="mt-4 text-[13px] text-muted">
+                    All EMIs are paid. EMI reminders have stopped.
+                  </p>
+                )}
               </div>
             )}
           </Card>
@@ -681,17 +711,12 @@ export default function CustomerDetailPage() {
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Add loan EMI</DialogTitle>
-            <DialogDescription>Reminders go out 3 days, 1 day and on the EMI date.</DialogDescription>
+<DialogDescription>
+              Reminders go out 3 days, 1 day and on the EMI date, with the amount and company.
+            </DialogDescription>
           </DialogHeader>
           <form onSubmit={handleAddLoan} className="space-y-4">
-            <div>
-              <Label htmlFor="l-company">Finance company</Label>
-              <Input id="l-company" value={loanCompany} onChange={(e) => setLoanCompany(e.target.value)} placeholder="e.g. Bajaj Finserv" />
-            </div>
-            <div>
-              <Label htmlFor="l-date">Next EMI date</Label>
-              <Input id="l-date" type="date" value={loanEmiDate} onChange={(e) => setLoanEmiDate(e.target.value)} required />
-            </div>
+            <LoanFields idPrefix="l" value={loanForm} onChange={setLoanForm} showPaid />
             <div className="flex justify-end gap-2.5">
               <Button type="button" variant="ghost" onClick={() => setLoanModalOpen(false)}>
                 Cancel

@@ -58,6 +58,10 @@ export interface Loan {
   scooty_id: string | null;
   company: string;
   loan_ref_id: string;
+  emi_amount: number; // rupees per month
+  tenure_months: number;
+  emis_paid: number;
+  start_date: string; // YYYY-MM-DD
   emi_day: number; // 1..31
   next_emi_date: string; // YYYY-MM-DD
   status: LoanStatus;
@@ -115,6 +119,14 @@ export interface AddDeliveryInput {
   chassis_no?: string;
   delivery_date: string;
   hasLoan: boolean;
-  loanCompany?: string;
-  nextEmiDate?: string;
+  loan?: NewLoanInput;
+}
+
+export interface NewLoanInput {
+  company: string;
+  emi_amount: number;
+  tenure_months: number;
+  start_date: string;
+  next_emi_date: string;
+  emis_paid?: number;
 }

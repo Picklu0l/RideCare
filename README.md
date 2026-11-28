@@ -7,10 +7,11 @@ Single-owner PWA to track scooty deliveries, 3 free services (with 10-day grace 
 ## Features (Version 1)
 
 - **Dashboard (`/`)**: Today's message count, customers, deliveries this month, services to watch, EMIs coming up, and a "Needs attention" / "Coming up" view.
-- **Add Delivery**: One form creates the customer and their single scooty (name, phone, email, model, delivery date, optional loan EMI date). It also schedules the 3 free services (`+1m / 500 km`, `+2m / 1000 km`, `+3m / 1500 km`) and every reminder below. There is no separate "Add Customer" step.
+- **Add Delivery**: One form creates the customer and their single scooty (name, phone, email, model, delivery date, optional loan: Bajaj Finance / Akasa Finance / other, EMI amount, tenure, start date and next EMI date). It also schedules the 3 free services (`+1m / 500 km`, `+2m / 1000 km`, `+3m / 1500 km`) and every reminder below. There is no separate "Add Customer" step.
 - **One scooty per customer**: the customer page shows that scooty, its 3-step service timeline (Mark done / Mark paid ₹100), the loan EMI, contact details and message history. Migration `003_one_scooty_per_customer.sql` enforces this in Postgres.
 - **Messages (`/messages`)**: Every reminder on its own date, grouped by day. Tabs: To send, Upcoming, Sent & skipped, All. Each message shows English first and বাংলা second, with `WhatsApp`, `SMS`, `Email`, `Mark sent`, `Skip` and inline editing.
 - **Automatic daily check**: runs when the app opens (and again when a new day starts while it is open) and from the daily route `/api/cron/daily`. It marks services past the 10-day grace as `void` with a ₹100 charge, rolls loan EMI dates forward, and creates any missing reminder rows. It is idempotent. A manual "Run daily check now" button lives in Settings only.
+- **Loans**: company (Bajaj Finance, Akasa Finance or a typed other), EMI amount in rupees, tenure in months, start date and next EMI date. The dashboard, customers list, customer page and Messages show the company, amount and progress such as `EMI 3 of 12`. EMI reminders (3 days before, 1 day before, on the date) include the amount, company and progress in English then বাংলা. "Mark EMI paid" on the customer page counts an EMI early.
 - **Reminder schedule**: delivery thank-you (day 0), Google review (+3 days), free service reminder (7 days before, on the due day, last grace day), void / ₹100 notice (day after grace ends), booking link (on the due day), EMI reminders (3 days, 1 day, on the EMI date), service feedback (day after service) and Google review (2 days after service).
 - **Settings (`/settings`)**: Showroom details, Google Review & booking links, editable EN + বাংলা templates for all reminder types.
 - **PWA**: Installable on Android, iOS (Add to Home Screen), and desktop (`public/manifest.json` + `public/sw.js`).
@@ -38,6 +39,7 @@ Open [http://localhost:3000](http://localhost:3000). Without Supabase keys in `.
    - `supabase/migrations/001_initial_schema.sql` — creates all tables (`owner_config`, `customers`, `scooties`, `services`, `loans`, `reminders`, `templates`, `settings`), indexes, single-owner RLS policies (`is_ridecare_owner()`), and enables Supabase Realtime.
    - `supabase/migrations/002_seed_templates_and_settings.sql` — inserts the 12 default English + Bengali templates and default settings row.
    - `supabase/migrations/003_one_scooty_per_customer.sql` — enforces one scooty per customer (unique index).
+   - `supabase/migrations/004_loan_emi_tracking.sql` — adds loan EMI amount, tenure, paid count and start date, and updates the EMI message templates.
    - *(Optional)* `supabase/seed.sql` — inserts 3 sample customers/scooties if you want starter data.
 3. **Create the single owner account**:
    - Go to **Authentication → Users → Add user → Create new user** (enter your owner email + password and confirm user).
@@ -83,7 +85,7 @@ RideCare sends emails through Gmail SMTP (`smtp.gmail.com:465`) via `nodemailer`
    - `NEXT_PUBLIC_APP_URL` (`https://your-app.vercel.app`)
 3. `vercel.json` configures Vercel Cron to call `/api/cron/daily` daily at `0 3 * * *` UTC (`08:30 AM IST`):
    - Automatically voids pending services past their 10-day grace period (`status = 'void'`, `charge = 100`).
-   - Rolls forward past-due active loans to next month's `emi_day`.
+   - Loans: each EMI date that has passed counts one EMI as paid and rolls the next date forward one month. When the paid count reaches the tenure the loan becomes `closed` and its EMI reminders stop.
    - Idempotently generates today's reminder rows.
    - Auto-sends Gmail emails for today's pending reminders (for customers with an email on file).
 4. Vercel automatically sends `Authorization: Bearer <CRON_SECRET>` when `CRON_SECRET` is configured.

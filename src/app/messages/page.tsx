@@ -33,6 +33,7 @@ import {
   parseISODate,
 } from "@/lib/utils";
 import type { Reminder } from "@/types/ridecare";
+import { formatRupees, loanProgressLabel } from "@/lib/loan";
 
 const DAYS_PER_PAGE = 7;
 
@@ -86,6 +87,7 @@ function MessagesContent() {
     () => new Map(db.customers.map((c) => [c.id, c])),
     [db.customers]
   );
+  const loanById = useMemo(() => new Map(db.loans.map((l) => [l.id, l])), [db.loans]);
   const scootyByCustomer = useMemo(
     () => new Map(db.scooties.map((s) => [s.customer_id, s])),
     [db.scooties]
@@ -313,6 +315,18 @@ function MessagesContent() {
                               <span>{customer?.phone || "No phone"}</span>
                               <span>{customer?.email || "No email"}</span>
                             </div>
+                            {(() => {
+                              const loan =
+                                meta.group === "emi" && rem.ref_id ? loanById.get(rem.ref_id) : undefined;
+                              if (!loan) return null;
+                              return (
+                                <div className="mt-1.5 inline-flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg bg-accent-soft px-2.5 py-1 text-xs font-bold text-accent-ink">
+                                  <span>{loan.company}</span>
+                                  <span className="tabular-nums">{formatRupees(loan.emi_amount)}</span>
+                                  <span className="tabular-nums">{loanProgressLabel(loan)}</span>
+                                </div>
+                              );
+                            })()}
                           </div>
                           {!isEditing && (
                             <button

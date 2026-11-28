@@ -6,7 +6,8 @@ import type {
   ServiceRecord,
 } from "@/types/ridecare";
 import { renderBilingualMessage } from "@/lib/templates";
-import { addDays, addMonthsSafe, daysBetween, generateUuid, nextMonthlyDateForDay } from "@/lib/utils";
+import { addDays, addMonthsSafe, daysBetween, generateUuid } from "@/lib/utils";
+import { emiNumber, rollLoanToToday } from "@/lib/loan";
 
 export const SERVICE_GRACE_DAYS = 10;
 export const VOID_SERVICE_CHARGE = 100;
@@ -133,6 +134,9 @@ interface ExpectedReminder {
     grace_end_date?: string;
     emi_date?: string;
     company?: string;
+    emi_amount?: number;
+    emi_no?: number;
+    tenure?: number;
   };
 }
 
@@ -212,6 +216,9 @@ export function computeExpectedReminders(db: RideCareDatabase): ExpectedReminder
       reg_no: scooty?.reg_no || "",
       emi_date: loan.next_emi_date,
       company: loan.company,
+      emi_amount: loan.emi_amount,
+      emi_no: emiNumber(loan),
+      tenure: loan.tenure_months,
     };
     const add = (type: ReminderType, dueDate: string) =>
       out.push({ customerId: loan.customer_id, type, refId: loan.id, dueDate, ctx });
@@ -225,7 +232,12 @@ export function computeExpectedReminders(db: RideCareDatabase): ExpectedReminder
 
 export interface MaintenanceResult {
   voidedServiceIds: string[];
-  rolledLoans: Array<{ id: string; next_emi_date: string }>;
+  rolledLoans: Array<{
+    id: string;
+    next_emi_date: string;
+    emis_paid: number;
+    status: Loan["status"];
+  }>;
   addedReminders: Reminder[];
   removedReminderIds: string[];
   voidedServicesCount: number;
@@ -236,7 +248,8 @@ export interface MaintenanceResult {
 /**
  * Idempotent auto-check, safe to run on every app load and from the daily cron:
  * 1. pending services past the 10-day grace become void with a Rs 100 charge,
- * 2. active loans whose EMI date has passed roll to the next monthly date,
+ * 2. active loans whose EMI date has passed count that EMI as paid and roll to the next
+ *    monthly date; when the paid count reaches the tenure the loan closes,
  * 3. missing reminder rows are created (future dates included; past ones only inside a
  *    short catch-up window so older history is not resurrected),
  * 4. still-pending reminders that no longer apply (service done/void, loan closed) are dropped.
@@ -254,12 +267,17 @@ export function runDailyMaintenance(
     return svc;
   });
 
-  const rolledLoans: Array<{ id: string; next_emi_date: string }> = [];
+  const rolledLoans: MaintenanceResult["rolledLoans"] = [];
   const loans: Loan[] = db.loans.map((loan) => {
     if (loan.status === "active" && loan.next_emi_date < today) {
-      const next = nextMonthlyDateForDay(today, loan.emi_day);
-      rolledLoans.push({ id: loan.id, next_emi_date: next });
-      return { ...loan, next_emi_date: next };
+      const rolled = rollLoanToToday(loan, today);
+      rolledLoans.push({
+        id: loan.id,
+        next_emi_date: rolled.next_emi_date,
+        emis_paid: rolled.emis_paid,
+        status: rolled.status,
+      });
+      return rolled;
     }
     return loan;
   });

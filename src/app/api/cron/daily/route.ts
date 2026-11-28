@@ -107,7 +107,11 @@ async function handleCron(request: NextRequest) {
       for (const loan of result.rolledLoans) {
         await admin
           .from("loans")
-          .update({ next_emi_date: loan.next_emi_date })
+          .update({
+            next_emi_date: loan.next_emi_date,
+            emis_paid: loan.emis_paid,
+            status: loan.status,
+          })
           .eq("id", loan.id);
       }
       if (result.removedReminderIds.length > 0) {

@@ -17,8 +17,9 @@ import {
   type MaintenanceResult,
 } from "@/lib/schedule";
 import { DEFAULT_TEMPLATES, renderBilingualMessage } from "@/lib/templates";
+import { advanceLoanOneCycle, buildLoan, formatRupees, loanProgressLabel } from "@/lib/loan";
 import {
-  addMonthsSafe,
+  formatDisplayDate,
   generateUuid,
   todayISO,
 } from "@/lib/utils";
@@ -27,6 +28,7 @@ import type {
   AppSettings,
   Customer,
   Loan,
+  NewLoanInput,
   MessageTemplate,
   Reminder,
   ReminderChannel,
@@ -79,14 +81,7 @@ interface RideCareContextValue {
     serviceId: string,
     opts: { doneDate: string; kmAtService: number; markPaid?: boolean }
   ) => Promise<void>;
-  addLoan: (input: {
-    customer_id: string;
-    scooty_id: string | null;
-    company: string;
-    loan_ref_id: string;
-    emi_day: number;
-    next_emi_date: string;
-  }) => Promise<void>;
+  addLoan: (input: NewLoanInput & { customer_id: string; scooty_id: string | null }) => Promise<void>;
   advanceLoanEmi: (loanId: string) => Promise<void>;
   closeLoan: (loanId: string) => Promise<void>;
   updateReminderText: (id: string, messageText: string) => Promise<void>;
@@ -334,7 +329,14 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
       await supabase.from("services").update({ status: "void", charge: 100 }).eq("id", id);
     }
     for (const loan of result.rolledLoans) {
-      await supabase.from("loans").update({ next_emi_date: loan.next_emi_date }).eq("id", loan.id);
+      await supabase
+        .from("loans")
+        .update({
+          next_emi_date: loan.next_emi_date,
+          emis_paid: loan.emis_paid,
+          status: loan.status,
+        })
+        .eq("id", loan.id);
     }
     if (result.removedReminderIds.length > 0) {
       await supabase.from("reminders").delete().in("id", result.removedReminderIds);
@@ -374,18 +376,11 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
       const newServices = generateScootyServices(scooty.id, scooty.delivery_date);
 
       let newLoan: Loan | null = null;
-      if (input.hasLoan && input.nextEmiDate) {
-        newLoan = {
-          id: generateUuid(),
-          customer_id: customer.id,
-          scooty_id: scooty.id,
-          company: input.loanCompany?.trim() || "Finance",
-          loan_ref_id: "",
-          emi_day: Number(input.nextEmiDate.slice(8, 10)) || 5,
-          next_emi_date: input.nextEmiDate,
-          status: "active",
-          created_at: nowIso,
-        };
+      if (input.hasLoan && input.loan) {
+        newLoan = buildLoan(
+          { id: generateUuid(), customer_id: customer.id, scooty_id: scooty.id, created_at: nowIso },
+          input.loan
+        );
       }
 
       const candidate: RideCareDatabase = {
@@ -572,26 +567,17 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
   );
 
   const addLoan = useCallback(
-    async (input: {
-      customer_id: string;
-      scooty_id: string | null;
-      company: string;
-      loan_ref_id: string;
-      emi_day: number;
-      next_emi_date: string;
-    }) => {
+    async (input: NewLoanInput & { customer_id: string; scooty_id: string | null }) => {
       const current = dbRef.current;
-      const loan: Loan = {
-        id: generateUuid(),
-        customer_id: input.customer_id,
-        scooty_id: input.scooty_id,
-        company: input.company.trim(),
-        loan_ref_id: input.loan_ref_id.trim(),
-        emi_day: input.emi_day,
-        next_emi_date: input.next_emi_date,
-        status: "active",
-        created_at: new Date().toISOString(),
-      };
+      const loan = buildLoan(
+        {
+          id: generateUuid(),
+          customer_id: input.customer_id,
+          scooty_id: input.scooty_id,
+          created_at: new Date().toISOString(),
+        },
+        input
+      );
 
       const candidate: RideCareDatabase = { ...current, loans: [loan, ...current.loans] };
       const { db: nextDb, result } = runDailyMaintenance(candidate, todayISO());
@@ -605,7 +591,11 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
         if (error) throw error;
         await pushMaintenanceToSupabase(result);
       }
-      notify({ title: "Loan added", description: `${loan.company} EMI reminders scheduled.`, variant: "success" });
+      notify({
+        title: "Loan added",
+        description: `${loan.company} · ${formatRupees(loan.emi_amount)} · ${loanProgressLabel(loan)}. EMI reminders scheduled.`,
+        variant: "success",
+      });
     },
     [notify, persistLocalDb, pushMaintenanceToSupabase, supabaseMode]
   );
@@ -614,14 +604,12 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
     async (loanId: string) => {
       const current = dbRef.current;
       const loan = current.loans.find((l) => l.id === loanId);
-      if (!loan) return;
+      if (!loan || loan.status !== "active") return;
 
-      const nextEmiDate = addMonthsSafe(loan.next_emi_date, 1);
+      const advanced = advanceLoanOneCycle(loan);
       const candidate: RideCareDatabase = {
         ...current,
-        loans: current.loans.map((l) =>
-          l.id === loanId ? { ...l, next_emi_date: nextEmiDate } : l
-        ),
+        loans: current.loans.map((l) => (l.id === loanId ? advanced : l)),
       };
       const { db: nextDb, result } = runDailyMaintenance(candidate, todayISO());
 
@@ -632,12 +620,28 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
         const supabase = createSupabaseBrowserClient();
         const { error } = await supabase
           .from("loans")
-          .update({ next_emi_date: nextEmiDate })
+          .update({
+            next_emi_date: advanced.next_emi_date,
+            emis_paid: advanced.emis_paid,
+            status: advanced.status,
+          })
           .eq("id", loanId);
         if (error) throw error;
         await pushMaintenanceToSupabase(result);
       }
-      notify({ title: "EMI moved to next month", variant: "success" });
+      notify(
+        advanced.status === "closed"
+          ? {
+              title: "Loan fully paid",
+              description: `All ${advanced.tenure_months} EMIs are paid. EMI reminders have stopped.`,
+              variant: "success",
+            }
+          : {
+              title: "EMI marked paid",
+              description: `${loanProgressLabel(advanced)} is next, on ${formatDisplayDate(advanced.next_emi_date)}.`,
+              variant: "success",
+            }
+      );
     },
     [notify, persistLocalDb, pushMaintenanceToSupabase, supabaseMode]
   );

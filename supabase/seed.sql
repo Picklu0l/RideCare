@@ -31,7 +31,7 @@ BEGIN
     (s3, 2, CURRENT_DATE + INTERVAL '60 days', 1000, 'pending', 0),
     (s3, 3, CURRENT_DATE + INTERVAL '90 days', 1500, 'pending', 0);
 
-  INSERT INTO public.loans (customer_id, scooty_id, company, loan_ref_id, emi_day, next_emi_date, status) VALUES
-    (c1, s1, 'Bajaj Finserv', 'BF-KOL-99214', EXTRACT(DAY FROM CURRENT_DATE + INTERVAL '1 day')::smallint, (CURRENT_DATE + INTERVAL '1 day')::date, 'active'),
-    (c2, s2, 'HDFC Two-Wheeler', 'HDFC-TW-44120', EXTRACT(DAY FROM CURRENT_DATE)::smallint, CURRENT_DATE, 'active');
+  INSERT INTO public.loans (customer_id, scooty_id, company, loan_ref_id, emi_amount, tenure_months, emis_paid, start_date, emi_day, next_emi_date, status) VALUES
+    (c1, s1, 'Bajaj Finance', '', 3200, 12, 2, (CURRENT_DATE - INTERVAL '2 months')::date, EXTRACT(DAY FROM CURRENT_DATE + INTERVAL '1 day')::smallint, (CURRENT_DATE + INTERVAL '1 day')::date, 'active'),
+    (c2, s2, 'Akasa Finance', '', 5100, 24, 7, (CURRENT_DATE - INTERVAL '7 months')::date, EXTRACT(DAY FROM CURRENT_DATE)::smallint, CURRENT_DATE, 'active');
 END $$;

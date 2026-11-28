@@ -11,7 +11,8 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Avatar, EmptyState, PageHeader } from "@/components/ui/page";
 import { describeService, focusService } from "@/lib/service-ui";
-import { cn, formatShortDate } from "@/lib/utils";
+import { formatRupees, loanProgressLabel } from "@/lib/loan";
+import { cn, formatDisplayDate, formatShortDate } from "@/lib/utils";
 
 type FilterType = "all" | "due" | "void" | "loan";
 
@@ -47,7 +48,17 @@ export default function CustomersPage() {
           s.effectiveStatus === "void" ||
           (s.effectiveStatus === "upcoming" && s.daysUntilDue <= 7)
       );
-      return { customer, scooty, focus, descriptor, loan, hasVoid, needsAttention };
+      const loanSearchText = db.loans
+        .filter((l) => l.customer_id === customer.id)
+        .flatMap((l) => [
+          l.company,
+          l.next_emi_date,
+          formatDisplayDate(l.next_emi_date),
+          formatShortDate(l.next_emi_date),
+          String(l.emi_amount),
+        ])
+        .join(" ");
+      return { customer, scooty, focus, descriptor, loan, hasVoid, needsAttention, loanSearchText };
     });
   }, [db.customers, db.loans, db.scooties, db.services, today]);
 
@@ -65,6 +76,7 @@ export default function CustomersPage() {
         row.scooty?.model || "",
         row.scooty?.reg_no || "",
         row.scooty?.chassis_no || "",
+        row.loanSearchText,
       ]
         .join(" ")
         .toLowerCase();
@@ -103,7 +115,7 @@ export default function CustomersPage() {
           <Input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search name, phone, reg or chassis"
+            placeholder="Name, phone, reg, chassis, finance or EMI date"
             className="h-12 rounded-2xl pl-11 shadow-soft"
             aria-label="Search customers"
           />
@@ -207,7 +219,7 @@ export default function CustomersPage() {
                     {loan && (
                       <Badge variant="outline" className="lg:hidden">
                         <Landmark className="h-3 w-3" />
-                        EMI {formatShortDate(loan.next_emi_date)}
+                        {loanProgressLabel(loan)} · {formatRupees(loan.emi_amount)}
                       </Badge>
                     )}
                   </div>
@@ -215,9 +227,11 @@ export default function CustomersPage() {
                   <div className="hidden min-w-0 lg:block">
                     {loan ? (
                       <>
-                        <div className="truncate text-sm font-semibold text-ink">{loan.company}</div>
-                        <div className="text-xs text-muted">
-                          Next {formatShortDate(loan.next_emi_date)}
+                        <div className="truncate text-sm font-semibold text-ink">
+                          {loan.company} · {formatRupees(loan.emi_amount)}
+                        </div>
+                        <div className="text-xs tabular-nums text-muted">
+                          {loanProgressLabel(loan)} · next {formatShortDate(loan.next_emi_date)}
                         </div>
                       </>
                     ) : (

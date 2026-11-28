@@ -13,7 +13,13 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 import { useRideCare } from "@/components/ridecare-provider";
-import { addDays } from "@/lib/utils";
+import {
+  LoanFields,
+  initialLoanForm,
+  loanFormToInput,
+  validateLoanForm,
+  withStartDate,
+} from "@/components/loan-fields";
 
 function SectionTitle({ icon, children }: { icon: React.ReactNode; children: React.ReactNode }) {
   return (
@@ -38,8 +44,7 @@ function AddDeliveryForm({ onClose }: { onClose: () => void }) {
   const [chassisNo, setChassisNo] = useState("");
   const [deliveryDate, setDeliveryDate] = useState(today);
   const [hasLoan, setHasLoan] = useState(false);
-  const [loanCompany, setLoanCompany] = useState("");
-  const [nextEmiDate, setNextEmiDate] = useState(addDays(today, 30));
+  const [loanForm, setLoanForm] = useState(() => initialLoanForm(today));
   const [submitting, setSubmitting] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -52,9 +57,12 @@ function AddDeliveryForm({ onClose }: { onClose: () => void }) {
       });
       return;
     }
-    if (hasLoan && !nextEmiDate) {
-      notify({ title: "Add the EMI date", variant: "error" });
-      return;
+    if (hasLoan) {
+      const problem = validateLoanForm({ ...loanForm, paid: "0" });
+      if (problem) {
+        notify({ title: "Check the loan details", description: problem, variant: "error" });
+        return;
+      }
     }
     setSubmitting(true);
     try {
@@ -67,8 +75,7 @@ function AddDeliveryForm({ onClose }: { onClose: () => void }) {
         chassis_no: chassisNo,
         delivery_date: deliveryDate,
         hasLoan,
-        loanCompany,
-        nextEmiDate: hasLoan ? nextEmiDate : undefined,
+        loan: hasLoan ? loanFormToInput({ ...loanForm, paid: "0" }) : undefined,
       });
       onClose();
       router.push(`/customers/${customerId}`);
@@ -168,7 +175,10 @@ function AddDeliveryForm({ onClose }: { onClose: () => void }) {
               id="ad-date"
               type="date"
               value={deliveryDate}
-              onChange={(e) => setDeliveryDate(e.target.value)}
+              onChange={(e) => {
+                setDeliveryDate(e.target.value);
+                setLoanForm((f) => (f.startTouched ? f : withStartDate(f, e.target.value, false)));
+              }}
               required
             />
           </div>
@@ -197,31 +207,7 @@ function AddDeliveryForm({ onClose }: { onClose: () => void }) {
             />
           </span>
         </label>
-        {hasLoan && (
-          <div className="mt-3.5 grid grid-cols-1 gap-3.5 sm:grid-cols-2">
-            <div>
-              <Label htmlFor="ad-company">
-                Finance company <span className="font-normal text-faint">(optional)</span>
-              </Label>
-              <Input
-                id="ad-company"
-                value={loanCompany}
-                onChange={(e) => setLoanCompany(e.target.value)}
-                placeholder="e.g. Bajaj Finserv"
-              />
-            </div>
-            <div>
-              <Label htmlFor="ad-emi">Next EMI date</Label>
-              <Input
-                id="ad-emi"
-                type="date"
-                value={nextEmiDate}
-                onChange={(e) => setNextEmiDate(e.target.value)}
-                required
-              />
-            </div>
-          </div>
-        )}
+        {hasLoan && <LoanFields idPrefix="ad-loan" value={loanForm} onChange={setLoanForm} />}
       </section>
 
       <div className="flex items-start gap-3 rounded-xl bg-accent-soft px-4 py-3 text-[13px] leading-relaxed text-accent-ink">

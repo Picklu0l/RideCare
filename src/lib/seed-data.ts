@@ -32,7 +32,14 @@ interface SeedCustomer {
   services?: Array<
     Partial<Pick<ServiceRecord, "due_date" | "status" | "done_date" | "km_at_service" | "charge">>
   >;
-  loan?: { company: string; ref: string; nextEmi: string };
+  loan?: {
+    company: string;
+    amount: number;
+    tenure: number;
+    paid: number;
+    start: string;
+    nextEmi: string;
+  };
 }
 
 /**
@@ -86,7 +93,14 @@ export function createSeedDatabase(): RideCareDatabase {
         last_km: 4,
         notes: "Race XP · Nardo Grey",
       },
-      loan: { company: "Bajaj Finserv", ref: "BF-KOL-77120", nextEmi: addDays(today, 24) },
+      loan: {
+        company: "Bajaj Finance",
+        amount: 3850,
+        tenure: 24,
+        paid: 0,
+        start: today,
+        nextEmi: addDays(today, 24),
+      },
     },
     {
       name: "Moumita Chakraborty",
@@ -102,7 +116,14 @@ export function createSeedDatabase(): RideCareDatabase {
         last_km: 42,
         notes: "Indigo Metallic",
       },
-      loan: { company: "IDFC First Bank", ref: "IDFC-HWH-30418", nextEmi: addDays(today, 3) },
+      loan: {
+        company: "Akasa Finance",
+        amount: 4200,
+        tenure: 18,
+        paid: 0,
+        start: addDays(today, -3),
+        nextEmi: addDays(today, 3),
+      },
     },
     {
       name: "Subhajit Chatterjee",
@@ -119,7 +140,14 @@ export function createSeedDatabase(): RideCareDatabase {
         notes: "Matte Axis Grey · Guard fitted",
       },
       services: [{ due_date: soon.due }],
-      loan: { company: "HDFC Two-Wheeler", ref: "HDFC-TW-99214", nextEmi: addDays(today, 1) },
+      loan: {
+        company: "Bajaj Finance",
+        amount: 3200,
+        tenure: 12,
+        paid: 2,
+        start: addMonthsSafe(addDays(today, 1), -3),
+        nextEmi: addDays(today, 1),
+      },
     },
     {
       name: "Ananya Roy",
@@ -136,7 +164,14 @@ export function createSeedDatabase(): RideCareDatabase {
         notes: "Dawn Orange",
       },
       services: [{ due_date: dueToday.due }],
-      loan: { company: "HDFC Two-Wheeler", ref: "HDFC-TW-55871", nextEmi: today },
+      loan: {
+        company: "Akasa Finance",
+        amount: 5100,
+        tenure: 12,
+        paid: 11,
+        start: addMonthsSafe(today, -11),
+        nextEmi: today,
+      },
     },
     {
       name: "Debashis Mondal",
@@ -274,7 +309,11 @@ export function createSeedDatabase(): RideCareDatabase {
         customer_id: customer.id,
         scooty_id: scooty.id,
         company: seed.loan.company,
-        loan_ref_id: seed.loan.ref,
+        loan_ref_id: "",
+        emi_amount: seed.loan.amount,
+        tenure_months: seed.loan.tenure,
+        emis_paid: seed.loan.paid,
+        start_date: seed.loan.start,
         emi_day: emiDay,
         next_emi_date: seed.loan.nextEmi,
         status: "active",

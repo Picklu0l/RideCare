@@ -20,6 +20,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Avatar, EmptyState, PageHeader } from "@/components/ui/page";
 import { computeServiceState } from "@/lib/schedule";
 import { REMINDER_TYPE_META, splitBilingualMessage } from "@/lib/templates";
+import { LoanProgress } from "@/components/loan-progress";
+import { formatRupees } from "@/lib/loan";
 import { daysBetween, formatShortDate, parseISODate } from "@/lib/utils";
 
 function formatLongDay(dateStr: string) {
@@ -88,6 +90,23 @@ export default function DashboardPage() {
       ).length,
     };
   }, [db, today]);
+
+  const upcomingEmis = useMemo(
+    () =>
+      db.loans
+        .filter((l) => l.status === "active")
+        .sort((a, b) => a.next_emi_date.localeCompare(b.next_emi_date))
+        .slice(0, 4),
+    [db.loans]
+  );
+
+  const emiSoonAmount = useMemo(
+    () =>
+      db.loans
+        .filter((l) => l.status === "active" && daysBetween(today, l.next_emi_date) <= 3)
+        .reduce((sum, l) => sum + l.emi_amount, 0),
+    [db.loans, today]
+  );
 
   const todaysReminders = useMemo(
     () =>
@@ -265,7 +284,7 @@ export default function DashboardPage() {
         <StatCard
           label="EMIs coming up"
           value={stats.emiSoon}
-          hint="Within the next 3 days"
+          hint={emiSoonAmount > 0 ? `${formatRupees(emiSoonAmount)} due in 3 days` : "Within the next 3 days"}
           icon={<Landmark className="h-[18px] w-[18px]" />}
           tone="bg-rose-50 text-rose-700"
         />
@@ -369,6 +388,45 @@ export default function DashboardPage() {
                     </Link>
                   </li>
                 ))}
+              </ul>
+            )}
+          </Card>
+
+          <Card>
+            <div className="px-5 pb-3 pt-5 sm:px-6 sm:pt-6">
+              <h2 className="font-display text-xl font-semibold tracking-tight">Loan EMIs</h2>
+              <p className="mt-0.5 text-[13px] text-muted">Next dates, amounts and progress</p>
+            </div>
+            {upcomingEmis.length === 0 ? (
+              <EmptyState title="No active loans" />
+            ) : (
+              <ul className="divide-y divide-line border-t border-line">
+                {upcomingEmis.map((loan) => {
+                  const customer = customerMap.get(loan.customer_id);
+                  return (
+                    <li key={loan.id}>
+                      <Link
+                        href={`/customers/${loan.customer_id}`}
+                        className="block px-5 py-3.5 transition-colors hover:bg-surface-2 sm:px-6"
+                      >
+                        <div className="flex items-center justify-between gap-3">
+                          <div className="min-w-0">
+                            <div className="truncate text-sm font-bold text-ink">
+                              {customer?.name || "Customer"}
+                            </div>
+                            <div className="mt-0.5 truncate text-xs text-muted">
+                              {loan.company} · {formatRupees(loan.emi_amount)}
+                            </div>
+                          </div>
+                          <span className="shrink-0 rounded-lg bg-surface-2 px-2.5 py-1 text-xs font-bold tabular-nums text-ink-2 ring-1 ring-inset ring-line">
+                            {loan.next_emi_date === today ? "Today" : formatShortDate(loan.next_emi_date)}
+                          </span>
+                        </div>
+                        <LoanProgress loan={loan} className="mt-2.5" showPaidCount={false} />
+                      </Link>
+                    </li>
+                  );
+                })}
               </ul>
             )}
           </Card>
