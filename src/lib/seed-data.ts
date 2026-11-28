@@ -49,7 +49,7 @@ export function createSeedDatabase(): RideCareDatabase {
 
   const settings: AppSettings = {
     id: "default",
-    owner_name: "Subhankar Das",
+    owner_name: "Biswajit Howladar",
     business_name: "RideCare Motors",
     owner_phone: "+919830011223",
     sender_email: "ridecare.motors@gmail.com",

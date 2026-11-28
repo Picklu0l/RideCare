@@ -10,7 +10,7 @@ INSERT INTO public.settings (
   booking_link
 ) VALUES (
   'default',
-  'Subhankar Das',
+  'Biswajit Howladar',
   'RideCare Motors',
   '+919830011223',
   'ridecare.motors@gmail.com',

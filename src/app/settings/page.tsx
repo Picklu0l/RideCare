@@ -91,7 +91,7 @@ function ShowroomSettingsForm({
           <Input id="set-biz" value={businessName} onChange={(e) => setBusinessName(e.target.value)} />
         </div>
         <div>
-          <Label htmlFor="set-owner">Owner name</Label>
+          <Label htmlFor="set-owner">Owner name (used in the dashboard greeting)</Label>
           <Input id="set-owner" value={ownerName} onChange={(e) => setOwnerName(e.target.value)} />
         </div>
         <div>
