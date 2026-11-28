@@ -1,0 +1,83 @@
+import nodemailer from "nodemailer";
+import { splitBilingualMessage } from "@/lib/templates";
+
+export function isGmailConfigured(): boolean {
+  const user = process.env.GMAIL_USER?.trim();
+  const pass = process.env.GMAIL_APP_PASSWORD?.trim();
+  return Boolean(user && pass && !pass.includes("xxxx"));
+}
+
+function escapeHtml(str: string): string {
+  return str
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+}
+
+export async function sendRideCareEmail(params: {
+  to: string;
+  subject: string;
+  messageText: string;
+  businessName?: string;
+  replyTo?: string;
+}): Promise<{ delivered: boolean; simulated: boolean; messageId?: string }> {
+  const { to, subject, messageText, businessName = "RideCare Motors", replyTo } = params;
+
+  if (!isGmailConfigured()) {
+    return {
+      delivered: false,
+      simulated: true,
+      messageId: `demo-${Date.now()}`,
+    };
+  }
+
+  const gmailUser = process.env.GMAIL_USER!.trim();
+  const gmailPass = process.env.GMAIL_APP_PASSWORD!.trim().replace(/\s+/g, "");
+
+  const transporter = nodemailer.createTransport({
+    host: "smtp.gmail.com",
+    port: 465,
+    secure: true,
+    auth: {
+      user: gmailUser,
+      pass: gmailPass,
+    },
+  });
+
+  const { en, bn } = splitBilingualMessage(messageText);
+
+  const html = `
+    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 560px; margin: 0 auto; padding: 20px; color: #0f172a; background: #f8fafc;">
+      <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 24px;">
+        <div style="font-size: 13px; font-weight: 700; color: #0f766e; letter-spacing: 0.04em; text-transform: uppercase; margin-bottom: 12px;">
+          ${escapeHtml(businessName)}
+        </div>
+        <p style="font-size: 15px; line-height: 1.6; margin: 0 0 16px 0; white-space: pre-line;">${escapeHtml(en)}</p>
+        ${
+          bn
+            ? `<div style="border-top: 1px solid #e2e8f0; padding-top: 16px; margin-top: 16px;">
+                 <div style="font-size: 11px; font-weight: 600; color: #64748b; text-transform: uppercase; margin-bottom: 6px;">বাংলা / Bengali</div>
+                 <p style="font-size: 15px; line-height: 1.7; margin: 0; white-space: pre-line;">${escapeHtml(bn)}</p>
+               </div>`
+            : ""
+        }
+      </div>
+    </div>
+  `;
+
+  const info = await transporter.sendMail({
+    from: `"${businessName}" <${gmailUser}>`,
+    to,
+    replyTo: replyTo || gmailUser,
+    subject,
+    text: messageText,
+    html,
+  });
+
+  return {
+    delivered: true,
+    simulated: false,
+    messageId: info.messageId,
+  };
+}
