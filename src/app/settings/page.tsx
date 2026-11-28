@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import {
   CheckCircle2,
   Database,
@@ -15,7 +15,117 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input, Label, Textarea } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
-import type { ReminderType } from "@/types/ridecare";
+import type { AppSettings, ReminderType } from "@/types/ridecare";
+
+function ShowroomSettingsForm({
+  settings,
+  onSave,
+}: {
+  settings: AppSettings;
+  onSave: (
+    patch: Partial<
+      Pick<
+        AppSettings,
+        | "owner_name"
+        | "business_name"
+        | "owner_phone"
+        | "sender_email"
+        | "google_review_link"
+        | "booking_link"
+      >
+    >
+  ) => Promise<void>;
+}) {
+  const [businessName, setBusinessName] = useState(settings.business_name);
+  const [ownerName, setOwnerName] = useState(settings.owner_name);
+  const [ownerPhone, setOwnerPhone] = useState(settings.owner_phone);
+  const [senderEmail, setSenderEmail] = useState(settings.sender_email);
+  const [googleReviewLink, setGoogleReviewLink] = useState(settings.google_review_link);
+  const [bookingLink, setBookingLink] = useState(settings.booking_link);
+  const [savingSettings, setSavingSettings] = useState(false);
+
+  const handleSaveSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingSettings(true);
+    try {
+      await onSave({
+        business_name: businessName,
+        owner_name: ownerName,
+        owner_phone: ownerPhone,
+        sender_email: senderEmail,
+        google_review_link: googleReviewLink,
+        booking_link: bookingLink,
+      });
+    } finally {
+      setSavingSettings(false);
+    }
+  };
+
+  return (
+    <form onSubmit={handleSaveSettings} className="space-y-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+        <div>
+          <Label htmlFor="set-biz">Business / Showroom Name</Label>
+          <Input
+            id="set-biz"
+            value={businessName}
+            onChange={(e) => setBusinessName(e.target.value)}
+          />
+        </div>
+        <div>
+          <Label htmlFor="set-owner">Owner Name</Label>
+          <Input
+            id="set-owner"
+            value={ownerName}
+            onChange={(e) => setOwnerName(e.target.value)}
+          />
+        </div>
+        <div>
+          <Label htmlFor="set-phone">Owner Phone</Label>
+          <Input
+            id="set-phone"
+            value={ownerPhone}
+            onChange={(e) => setOwnerPhone(e.target.value)}
+          />
+        </div>
+        <div>
+          <Label htmlFor="set-email">Sender / Reply-To Email</Label>
+          <Input
+            id="set-email"
+            type="email"
+            value={senderEmail}
+            onChange={(e) => setSenderEmail(e.target.value)}
+          />
+        </div>
+        <div>
+          <Label htmlFor="set-review">Google Review Link</Label>
+          <Input
+            id="set-review"
+            type="url"
+            value={googleReviewLink}
+            onChange={(e) => setGoogleReviewLink(e.target.value)}
+          />
+        </div>
+        <div>
+          <Label htmlFor="set-booking">Existing Booking Website Link</Label>
+          <Input
+            id="set-booking"
+            type="url"
+            value={bookingLink}
+            onChange={(e) => setBookingLink(e.target.value)}
+          />
+        </div>
+      </div>
+
+      <div className="flex justify-end">
+        <Button type="submit" disabled={savingSettings}>
+          <Save className="h-4 w-4" />
+          {savingSettings ? "Saving..." : "Save Showroom Settings"}
+        </Button>
+      </div>
+    </form>
+  );
+}
 
 export default function SettingsPage() {
   const {
@@ -29,26 +139,9 @@ export default function SettingsPage() {
     resetDemoData,
   } = useRideCare();
 
-  const [businessName, setBusinessName] = useState("");
-  const [ownerName, setOwnerName] = useState("");
-  const [ownerPhone, setOwnerPhone] = useState("");
-  const [senderEmail, setSenderEmail] = useState("");
-  const [googleReviewLink, setGoogleReviewLink] = useState("");
-  const [bookingLink, setBookingLink] = useState("");
-  const [savingSettings, setSavingSettings] = useState(false);
-
   const [editingTemplate, setEditingTemplate] = useState<ReminderType | null>(null);
   const [tplEn, setTplEn] = useState("");
   const [tplBn, setTplBn] = useState("");
-
-  useEffect(() => {
-    setBusinessName(db.settings.business_name);
-    setOwnerName(db.settings.owner_name);
-    setOwnerPhone(db.settings.owner_phone);
-    setSenderEmail(db.settings.sender_email);
-    setGoogleReviewLink(db.settings.google_review_link);
-    setBookingLink(db.settings.booking_link);
-  }, [db.settings]);
 
   if (loading) {
     return (
@@ -59,23 +152,6 @@ export default function SettingsPage() {
       </div>
     );
   }
-
-  const handleSaveSettings = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSavingSettings(true);
-    try {
-      await updateSettings({
-        business_name: businessName,
-        owner_name: ownerName,
-        owner_phone: ownerPhone,
-        sender_email: senderEmail,
-        google_review_link: googleReviewLink,
-        booking_link: bookingLink,
-      });
-    } finally {
-      setSavingSettings(false);
-    }
-  };
 
   return (
     <div className="space-y-6">
@@ -100,68 +176,11 @@ export default function SettingsPage() {
           </CardDescription>
         </CardHeader>
         <CardContent className="p-4 sm:p-5">
-          <form onSubmit={handleSaveSettings} className="space-y-4">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-              <div>
-                <Label htmlFor="set-biz">Business / Showroom Name</Label>
-                <Input
-                  id="set-biz"
-                  value={businessName}
-                  onChange={(e) => setBusinessName(e.target.value)}
-                />
-              </div>
-              <div>
-                <Label htmlFor="set-owner">Owner Name</Label>
-                <Input
-                  id="set-owner"
-                  value={ownerName}
-                  onChange={(e) => setOwnerName(e.target.value)}
-                />
-              </div>
-              <div>
-                <Label htmlFor="set-phone">Owner Phone</Label>
-                <Input
-                  id="set-phone"
-                  value={ownerPhone}
-                  onChange={(e) => setOwnerPhone(e.target.value)}
-                />
-              </div>
-              <div>
-                <Label htmlFor="set-email">Sender / Reply-To Email</Label>
-                <Input
-                  id="set-email"
-                  type="email"
-                  value={senderEmail}
-                  onChange={(e) => setSenderEmail(e.target.value)}
-                />
-              </div>
-              <div>
-                <Label htmlFor="set-review">Google Review Link</Label>
-                <Input
-                  id="set-review"
-                  type="url"
-                  value={googleReviewLink}
-                  onChange={(e) => setGoogleReviewLink(e.target.value)}
-                />
-              </div>
-              <div>
-                <Label htmlFor="set-booking">Existing Booking Website Link</Label>
-                <Input
-                  id="set-booking"
-                  type="url"
-                  value={bookingLink}
-                  onChange={(e) => setBookingLink(e.target.value)}
-                />
-              </div>
-            </div>
-
-            <div className="flex justify-end">
-              <Button type="submit" disabled={savingSettings}>
-                <Save className="h-4 w-4" />
-                {savingSettings ? "Saving..." : "Save Showroom Settings"}
-              </Button>
-            </div>
-          </form>
+          <ShowroomSettingsForm
+            key={db.settings.updated_at || "default"}
+            settings={db.settings}
+            onSave={updateSettings}
+          />
         </CardContent>
       </Card>
 

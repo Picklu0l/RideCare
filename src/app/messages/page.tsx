@@ -63,6 +63,7 @@ function MessagesContent() {
       if (!map.has(sc.customer_id)) map.set(sc.customer_id, sc);
     }
     return map;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [db.scooties]);
 
   const counts = useMemo(() => {

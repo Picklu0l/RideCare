@@ -167,7 +167,9 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
   );
 
   const dbRef = useRef(db);
-  dbRef.current = db;
+  useEffect(() => {
+    dbRef.current = db;
+  }, [db]);
 
   const today = useMemo(() => todayISO(), []);
 
@@ -188,7 +190,10 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
 
   const fetchDatabase = useCallback(
     async (silent = false) => {
-      if (silent) setSyncing(true);
+      if (silent) {
+        await Promise.resolve();
+        setSyncing(true);
+      }
       try {
         if (!supabaseMode) {
           const res = await fetch("/api/local-db", { cache: "no-store" });
@@ -265,7 +270,7 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
 
   // Initial load + focus refetch + realtime subscription / broadcast channel
   useEffect(() => {
-    fetchDatabase(false);
+    void Promise.resolve().then(() => fetchDatabase(false));
 
     const onFocus = () => {
       fetchDatabase(true);

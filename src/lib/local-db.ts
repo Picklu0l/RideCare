@@ -7,8 +7,8 @@ const DB_PATH = process.env.RIDECARE_LOCAL_DB_PATH || "/tmp/ridecare-v1-local-db
 
 export function readLocalDb(): RideCareDatabase {
   try {
-    if (fs.existsSync(DB_PATH)) {
-      const raw = fs.readFileSync(DB_PATH, "utf8");
+    if (fs.existsSync(/*turbopackIgnore: true*/ DB_PATH)) {
+      const raw = fs.readFileSync(/*turbopackIgnore: true*/ DB_PATH, "utf8");
       const parsed = JSON.parse(raw) as RideCareDatabase;
       if (parsed && Array.isArray(parsed.customers) && parsed.settings) {
         return parsed;
