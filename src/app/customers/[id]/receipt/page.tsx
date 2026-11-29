@@ -11,7 +11,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState } from "@/components/ui/page";
 import { computeServiceState } from "@/lib/schedule";
 import { formatRupees, loanProgressLabel } from "@/lib/loan";
-import { formatDisplayDate } from "@/lib/utils";
+import { formatDisplayDate, isPlaceholderEmail } from "@/lib/utils";
 
 export default function CustomerReceiptPage() {
   const params = useParams<{ id: string }>();
@@ -145,7 +145,7 @@ export default function CustomerReceiptPage() {
               </h1>
               <p className="text-xs font-medium text-muted">
                 Scooty Delivery & Free Service Card
-                {db.settings.sender_email ? ` · ${db.settings.sender_email}` : ""}
+                {!isPlaceholderEmail(db.settings.sender_email) ? ` · ${db.settings.sender_email}` : ""}
               </p>
             </div>
           </div>

@@ -6,6 +6,7 @@ import { verifyRideCareOwner } from "@/lib/supabase/owner";
 import { readLocalDb, writeLocalDb } from "@/lib/local-db";
 import { emailSubjectFor } from "@/lib/templates";
 import { withChannelUsed } from "@/lib/reminder-channels";
+import { effectiveSenderEmail } from "@/lib/utils";
 
 export const maxDuration = 60;
 export const dynamic = "force-dynamic";
@@ -61,7 +62,7 @@ export async function POST(request: NextRequest) {
         .single();
       if (settingsRow) {
         businessName = settingsRow.business_name || businessName;
-        senderEmail = settingsRow.sender_email || undefined;
+        senderEmail = effectiveSenderEmail(settingsRow.sender_email) || undefined;
       }
 
       const { data: rows, error: remErr } = await supabase
@@ -157,7 +158,7 @@ export async function POST(request: NextRequest) {
       subject,
       messageText,
       businessName: db.settings.business_name,
-      replyTo: db.settings.sender_email || undefined,
+      replyTo: effectiveSenderEmail(db.settings.sender_email) || undefined,
     });
 
     const idSet = new Set(ids);

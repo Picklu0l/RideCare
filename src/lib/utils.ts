@@ -159,6 +159,26 @@ export function isPlaceholderLink(url: string | null | undefined): boolean {
   );
 }
 
+export function isPlaceholderEmail(email: string | null | undefined): boolean {
+  const clean = (email || "").trim().toLowerCase();
+  if (!clean) return true;
+  return (
+    clean === "ridecare.motors@gmail.com" ||
+    clean.endsWith("@example.com") ||
+    clean.endsWith("@ridecare.example")
+  );
+}
+
+export function effectiveSenderEmail(
+  senderEmail: string | null | undefined,
+  fallbackEmail?: string | null | undefined
+): string {
+  const clean = (senderEmail || "").trim();
+  if (clean && !isPlaceholderEmail(clean)) return clean;
+  const fallback = (fallbackEmail || "").trim();
+  return fallback && !isPlaceholderEmail(fallback) ? fallback : "";
+}
+
 const GSM7_BASIC =
   "@£$¥èéùìòÇ\nØø\rÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ !\"#¤%&'()*+,-./0123456789:;<=>?¡ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÑÜ§¿abcdefghijklmnopqrstuvwxyzäöñüà";
 const GSM7_EXTENDED = "^{}\\[~]|€\f";

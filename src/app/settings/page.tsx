@@ -19,7 +19,7 @@ import {
   buildRemindersCsv,
   triggerDownload,
 } from "@/lib/export";
-import { estimateSms, isPlaceholderLink } from "@/lib/utils";
+import { estimateSms, isPlaceholderEmail, isPlaceholderLink } from "@/lib/utils";
 import type { AppSettings, ReminderType } from "@/types/ridecare";
 
 type SettingsPatch = Partial<
@@ -132,6 +132,7 @@ function ShowroomSettingsForm({
   const reviewWarning =
     !googleReviewLink.trim() || isPlaceholderLink(googleReviewLink);
   const bookingWarning = isPlaceholderLink(bookingLink);
+  const emailWarning = Boolean(senderEmail.trim()) && isPlaceholderEmail(senderEmail);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -172,6 +173,12 @@ function ShowroomSettingsForm({
           <p className="mt-1 text-[11.5px] text-muted">
             Emails send from the server&rsquo;s Gmail SMTP account with this address as Reply-To.
           </p>
+          {emailWarning && (
+            <p className="mt-1 flex items-center gap-1 text-[11.5px] font-semibold text-accent-ink">
+              <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+              Placeholder email detected — clear it or enter your real email so daily fallback alerts reach you.
+            </p>
+          )}
         </div>
         <div>
           <Label htmlFor="set-review">Google review link</Label>

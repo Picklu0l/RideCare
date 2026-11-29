@@ -10,7 +10,7 @@ import { emailSubjectFor } from "@/lib/templates";
 import { channelLog, isDueForAutoEmail, withChannelUsed } from "@/lib/reminder-channels";
 import { runDailyCheckin, type CheckinResult } from "@/lib/daily-checkin";
 import { createDemoPushStore, createSupabasePushStore, type PushStore } from "@/lib/push-store";
-import { todayISO } from "@/lib/utils";
+import { effectiveSenderEmail, todayISO } from "@/lib/utils";
 import type {
   AppSettings,
   Customer,
@@ -77,7 +77,7 @@ async function runCheckinSafely(params: {
   origin: string;
   gmailReady: boolean;
 }): Promise<CheckinResult | { error: string }> {
-  const ownerEmail = params.settings.sender_email || process.env.GMAIL_USER?.trim() || "";
+  const ownerEmail = effectiveSenderEmail(params.settings.sender_email, process.env.GMAIL_USER);
   try {
     return await runDailyCheckin({
       store: params.store,
@@ -259,7 +259,7 @@ async function handleCron(request: NextRequest, allowOwnerSession: boolean) {
               subject,
               messageText: rem.message_text,
               businessName: settings.business_name,
-              replyTo: settings.sender_email || undefined,
+              replyTo: effectiveSenderEmail(settings.sender_email) || undefined,
               transporter,
             });
             const { error: updErr } = await admin
@@ -364,7 +364,7 @@ async function handleCron(request: NextRequest, allowOwnerSession: boolean) {
           subject: emailSubjectFor(rem.type, updated.settings.business_name),
           messageText: rem.message_text,
           businessName: updated.settings.business_name,
-          replyTo: updated.settings.sender_email || undefined,
+          replyTo: effectiveSenderEmail(updated.settings.sender_email) || undefined,
           transporter,
         });
         sentIds.add(rem.id);
