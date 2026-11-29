@@ -74,8 +74,10 @@ export interface Reminder {
   status: ReminderStatus;
   channel: ReminderChannel;
   sent_at: string | null;
-  opened_at?: string | null; // WhatsApp / SMS was opened for this reminder (ISO)
+  opened_at?: string | null; // legacy single "opened" memory, superseded by channel_log
   opened_channel?: ReminderChannel;
+  // When each channel was used (WhatsApp opened, SMS opened, email sent). Never affects status.
+  channel_log?: Partial<Record<"whatsapp" | "sms" | "email", string>>;
   message_text: string;
   created_at: string;
 }

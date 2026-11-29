@@ -447,6 +447,7 @@ export function runDailyMaintenance(
       sent_at: null,
       opened_at: null,
       opened_channel: null,
+      channel_log: {},
       message_text: renderBilingualMessage(db.templates, exp.type, {
         customer_name: customer.name,
         settings: db.settings,

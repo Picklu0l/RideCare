@@ -44,16 +44,16 @@ import {
   buildSmsUrl,
   buildWhatsAppUrl,
   cn,
-  dateInIndia,
   daysBetween,
   parseISODate,
 } from "@/lib/utils";
 import type { Customer, Loan, Reminder, Scooty } from "@/types/ridecare";
 import { formatRupees, loanProgressLabel } from "@/lib/loan";
+import { bucketReminders, usedChannels } from "@/lib/reminder-channels";
 
 const DAYS_PER_PAGE = 7;
 
-type MessageTab = "send" | "opened" | "upcoming" | "sent" | "all";
+type MessageTab = "send" | "upcoming" | "sent" | "all";
 type GroupFilter = "all" | ReminderGroup;
 
 const GROUP_FILTERS: Array<{ key: GroupFilter; label: string }> = [
@@ -117,7 +117,6 @@ interface RowProps {
   rem: Reminder;
   customer: Customer | undefined;
   loan: Loan | undefined;
-  today: string;
   highlighted: boolean;
   editing: boolean;
   draftEn: string;
@@ -137,7 +136,6 @@ function ReminderRow({
   rem,
   customer,
   loan,
-  today,
   highlighted,
   editing,
   draftEn,
@@ -155,8 +153,7 @@ function ReminderRow({
   const meta = getReminderMeta(rem.type);
   const { en, bn } = splitBilingualMessage(rem.message_text);
   const settled = rem.status !== "pending";
-  const openedToday =
-    rem.status === "pending" && !!rem.opened_at && dateInIndia(rem.opened_at) === today;
+  const used = usedChannels(rem);
 
   return (
     <div
@@ -171,15 +168,17 @@ function ReminderRow({
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
             <Badge variant={meta.tone}>{meta.label}</Badge>
-            {rem.status === "sent" && (
-              <Badge variant="emerald">Sent{rem.channel ? ` · ${rem.channel}` : ""}</Badge>
-            )}
+            {rem.status === "sent" && <Badge variant="emerald">Marked sent</Badge>}
             {rem.status === "skipped" && <Badge variant="slate">Skipped</Badge>}
-            {openedToday && (
-              <Badge variant="sky">
-                Opened today{rem.opened_channel ? ` · ${rem.opened_channel}` : ""}
+            {used.map((u) => (
+              <Badge
+                key={u.channel}
+                variant={u.channel === "email" ? "emerald" : "sky"}
+                data-channel-badge={u.channel}
+              >
+                {u.label}
               </Badge>
-            )}
+            ))}
           </div>
           {loan && (
             <div className="mt-2 inline-flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg bg-accent-soft px-2.5 py-1 text-xs font-bold text-accent-ink">
@@ -395,73 +394,53 @@ function MessagesContent() {
     [db.reminders]
   );
 
-  const isOpenedToday = (r: Reminder) =>
-    r.status === "pending" && !!r.opened_at && dateInIndia(r.opened_at) === today;
-
   const highlighted = highlightId ? db.reminders.find((r) => r.id === highlightId) : undefined;
   const autoTab: MessageTab = highlighted
     ? highlighted.status !== "pending"
       ? "sent"
       : highlighted.due_date > today
       ? "upcoming"
-      : isOpenedToday(highlighted)
-      ? "opened"
       : "send"
     : "send";
   const tab = tabChoice ?? autoTab;
 
-  const buckets = useMemo(() => {
-    const send: Reminder[] = [];
-    const opened: Reminder[] = [];
-    const upcoming: Reminder[] = [];
-    const done: Reminder[] = [];
-    for (const r of db.reminders) {
-      if (group !== "all" && getReminderMeta(r.type).group !== group) continue;
-      const openedToday =
-        r.status === "pending" && !!r.opened_at && dateInIndia(r.opened_at) === today;
-      if (r.status !== "pending") done.push(r);
-      else if (r.due_date > today) upcoming.push(r);
-      else if (openedToday) opened.push(r);
-      else send.push(r);
-    }
-    return { send, opened, upcoming, done };
-  }, [db.reminders, group, today]);
+  const buckets = useMemo(
+    () =>
+      bucketReminders(
+        db.reminders.filter((r) => group === "all" || getReminderMeta(r.type).group === group),
+        today
+      ),
+    [db.reminders, group, today]
+  );
 
   const totals = useMemo(() => {
-    let send = 0;
-    let opened = 0;
-    let upcoming = 0;
-    let sent = 0;
-    for (const r of db.reminders) {
-      const openedToday =
-        r.status === "pending" && !!r.opened_at && dateInIndia(r.opened_at) === today;
-      if (r.status !== "pending") sent += 1;
-      else if (r.due_date > today) upcoming += 1;
-      else if (openedToday) opened += 1;
-      else send += 1;
-    }
-    return { send, opened, upcoming, sent, all: db.reminders.length };
+    const all = bucketReminders(db.reminders, today);
+    return {
+      send: all.send.length,
+      upcoming: all.upcoming.length,
+      sent: all.done.length,
+      all: db.reminders.length,
+    };
   }, [db.reminders, today]);
 
   const dueQueue = useMemo(
     () =>
-      [...buckets.send, ...buckets.opened].sort(
+      [...buckets.send].sort(
         (a, b) =>
           b.due_date.localeCompare(a.due_date) ||
           (customerMap.get(a.customer_id)?.name ?? "").localeCompare(
             customerMap.get(b.customer_id)?.name ?? ""
           )
       ),
-    [buckets.opened, buckets.send, customerMap]
+    [buckets.send, customerMap]
   );
 
   const visible = useMemo(() => {
     let list: Reminder[];
     if (tab === "send") list = buckets.send;
-    else if (tab === "opened") list = buckets.opened;
     else if (tab === "upcoming") list = buckets.upcoming;
     else if (tab === "sent") list = buckets.done;
-    else list = [...buckets.send, ...buckets.opened, ...buckets.upcoming, ...buckets.done];
+    else list = [...buckets.send, ...buckets.upcoming, ...buckets.done];
     return list;
   }, [buckets, tab]);
 
@@ -491,7 +470,6 @@ function MessagesContent() {
 
   const tabs: Array<{ key: MessageTab; label: string; count: number }> = [
     { key: "send", label: "To send", count: totals.send },
-    { key: "opened", label: "Opened", count: totals.opened },
     { key: "upcoming", label: "Upcoming", count: totals.upcoming },
     { key: "sent", label: "Done", count: totals.sent },
     { key: "all", label: "All", count: totals.all },
@@ -557,7 +535,7 @@ function MessagesContent() {
     <div className="space-y-6 sm:space-y-7">
       <PageHeader
         title="Messages"
-        subtitle="Every reminder on its own date, grouped by customer, in English and বাংলা. Tapping WhatsApp or SMS marks it opened today."
+        subtitle="Every reminder on its own date, grouped by customer, in English and বাংলা. Using WhatsApp, SMS or email only adds a badge. A reminder leaves To send when you tap Mark sent or Skip."
         actions={
           <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
             <Button
@@ -647,15 +625,11 @@ function MessagesContent() {
             title={
               tab === "send"
                 ? "You are all caught up"
-                : tab === "opened"
-                ? "Nothing opened today"
                 : "Nothing here"
             }
             description={
               tab === "send"
                 ? "Messages appear on the day they are due. Check Upcoming to see what is scheduled."
-                : tab === "opened"
-                ? "Reminders you open in WhatsApp or SMS today wait here until you mark them sent."
                 : "Try another tab or filter."
             }
           />
@@ -826,7 +800,6 @@ function MessagesContent() {
                                 rem={rem}
                                 customer={customer}
                                 loan={loan}
-                                today={today}
                                 highlighted={highlightId === rem.id}
                                 editing={editingId === rem.id}
                                 draftEn={draftEn}
@@ -897,7 +870,7 @@ function MessagesContent() {
             </DialogTitle>
             <DialogDescription>
               {activeStepperRem
-                ? "Tap WhatsApp to send, confirm when done, and move straight to the next customer."
+                ? "Use WhatsApp, SMS and email as many times as you need, then tap Mark sent or Skip to move to the next customer."
                 : `Finished stepping through ${stepperQueueIds.length} reminders (${stepperSentCount} marked sent).`}
             </DialogDescription>
           </DialogHeader>
@@ -929,6 +902,20 @@ function MessagesContent() {
                     </div>
                     <Badge variant={meta.tone}>{meta.label}</Badge>
                   </div>
+
+                  {usedChannels(activeStepperRem).length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {usedChannels(activeStepperRem).map((u) => (
+                        <Badge
+                          key={u.channel}
+                          variant={u.channel === "email" ? "emerald" : "sky"}
+                          data-channel-badge={u.channel}
+                        >
+                          {u.label}
+                        </Badge>
+                      ))}
+                    </div>
+                  )}
 
                   <div className="max-h-60 space-y-3 overflow-y-auto rounded-2xl bg-surface-2 p-4 ring-1 ring-inset ring-line">
                     <div>
@@ -978,15 +965,13 @@ function MessagesContent() {
                           setStepperEmailing(true);
                           try {
                             await sendReminderEmail(activeStepperRem.id);
-                            setStepperSentCount((c) => c + 1);
-                            advanceStepper();
                           } finally {
                             setStepperEmailing(false);
                           }
                         }}
                       >
                         <Mail className="h-4 w-4 text-brand" />
-                        {stepperEmailing ? "Sending…" : "Send email & next"}
+                        {stepperEmailing ? "Sending…" : "Email"}
                       </Button>
                     )}
                   </div>
@@ -1028,7 +1013,7 @@ function MessagesContent() {
                           await markRemindersStatus(
                             [activeStepperRem.id],
                             "sent",
-                            activeStepperRem.opened_channel === "sms" ? "sms" : "whatsapp"
+                            null
                           );
                           setStepperSentCount((c) => c + 1);
                           advanceStepper();

@@ -20,6 +20,7 @@ import {
 } from "@/lib/schedule";
 import { DEFAULT_TEMPLATES, joinBilingualMessage } from "@/lib/templates";
 import { applyOdometer } from "@/lib/activity";
+import { latestChannel, withChannelUsed } from "@/lib/reminder-channels";
 import { makeActivity } from "@/lib/activity-entry";
 import { advanceLoanOneCycle, buildLoan, formatRupees, loanProgressLabel } from "@/lib/loan";
 import {
@@ -1261,21 +1262,34 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
       const idSet = new Set(ids);
       const current = dbRef.current;
       const sentAt = status === "sent" ? new Date().toISOString() : null;
-      const patch =
-        status === "pending"
-          ? { status, channel, sent_at: sentAt, opened_at: null, opened_channel: null }
-          : { status, channel, sent_at: sentAt };
+      const channelFor = (r: Reminder): ReminderChannel =>
+        status === "sent" ? channel ?? latestChannel(r) : null;
       const nextDb: RideCareDatabase = {
         ...current,
-        reminders: current.reminders.map((r) => (idSet.has(r.id) ? { ...r, ...patch } : r)),
+        reminders: current.reminders.map((r) =>
+          idSet.has(r.id)
+            ? { ...r, status, channel: channelFor(r), sent_at: sentAt }
+            : r
+        ),
       };
       if (!supabaseMode) {
         await persistLocalDb(nextDb);
       } else {
+        const idsByChannel = new Map<ReminderChannel, string[]>();
+        for (const r of current.reminders) {
+          if (!idSet.has(r.id)) continue;
+          const key = channelFor(r);
+          idsByChannel.set(key, [...(idsByChannel.get(key) ?? []), r.id]);
+        }
         await runSupabaseWrite(nextDb, async () => {
           const supabase = createSupabaseBrowserClient();
-          const { error } = await supabase.from("reminders").update(patch).in("id", ids);
-          if (error) throw error;
+          for (const [ch, groupIds] of idsByChannel) {
+            const { error } = await supabase
+              .from("reminders")
+              .update({ status, channel: ch, sent_at: sentAt })
+              .in("id", groupIds);
+            if (error) throw error;
+          }
         });
       }
       const many = ids.length > 1 ? ` (${ids.length})` : "";
@@ -1304,24 +1318,26 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
       const idSet = new Set(ids);
       const openedAt = new Date().toISOString();
       const current = dbRef.current;
+      const touched = current.reminders
+        .filter((r) => idSet.has(r.id))
+        .map((r) => withChannelUsed(r, channel, openedAt));
+      const touchedById = new Map(touched.map((r) => [r.id, r]));
       const nextDb: RideCareDatabase = {
         ...current,
-        reminders: current.reminders.map((r) =>
-          idSet.has(r.id) && r.status === "pending"
-            ? { ...r, opened_at: openedAt, opened_channel: channel }
-            : r
-        ),
+        reminders: current.reminders.map((r) => touchedById.get(r.id) ?? r),
       };
       if (!supabaseMode) {
         await persistLocalDb(nextDb);
       } else {
         await runSupabaseWrite(nextDb, async () => {
           const supabase = createSupabaseBrowserClient();
-          const { error } = await supabase
-            .from("reminders")
-            .update({ opened_at: openedAt, opened_channel: channel })
-            .in("id", ids);
-          if (error) throw error;
+          for (const r of touched) {
+            const { error } = await supabase
+              .from("reminders")
+              .update({ channel_log: r.channel_log })
+              .eq("id", r.id);
+            if (error) throw error;
+          }
         });
       }
     },
@@ -1368,7 +1384,7 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
         const updated: RideCareDatabase = {
           ...prev,
           reminders: prev.reminders.map((r) =>
-            r.id === id ? { ...r, status: "sent", channel: "email", sent_at: nowIso } : r
+            r.id === id ? withChannelUsed(r, "email", nowIso) : r
           ),
         };
         if (supabaseMode) writeOfflineCache(updated);
@@ -1377,10 +1393,10 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
       broadcastDemoSync();
 
       notify({
-        title: payload.simulated ? "Email marked sent (Demo Mode)" : "Email sent via Gmail",
+        title: payload.simulated ? "Email logged (Demo Mode)" : "Email sent via Gmail",
         description: payload.simulated
           ? "Set GMAIL_USER and GMAIL_APP_PASSWORD in .env.local to deliver real emails."
-          : "Customer notified in English & Bengali.",
+          : "Customer notified in English & Bengali. Tap Mark sent when you are done with every channel.",
         variant: "success",
       });
     },
@@ -1399,7 +1415,7 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
         const updated: RideCareDatabase = {
           ...prev,
           reminders: prev.reminders.map((r) =>
-            idSet.has(r.id) ? { ...r, status: "sent", channel: "email", sent_at: nowIso } : r
+            idSet.has(r.id) ? withChannelUsed(r, "email", nowIso) : r
           ),
         };
         if (supabaseMode) writeOfflineCache(updated);
@@ -1409,7 +1425,7 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
 
       notify({
         title: payload.simulated
-          ? `Combined email marked sent (${ids.length}, Demo Mode)`
+          ? `Combined email logged (${ids.length}, Demo Mode)`
           : `Combined email sent (${ids.length}) via Gmail`,
         variant: "success",
       });
@@ -1473,6 +1489,7 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
           sent_at: null,
           opened_at: null,
           opened_channel: null,
+          channel_log: {},
           message_text: joinBilingualMessage(en, bn),
           created_at: nowIso,
         });

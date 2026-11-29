@@ -5,6 +5,7 @@ import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { verifyRideCareOwner } from "@/lib/supabase/owner";
 import { readLocalDb, writeLocalDb } from "@/lib/local-db";
 import { getReminderMeta } from "@/lib/templates";
+import { withChannelUsed } from "@/lib/reminder-channels";
 
 export const maxDuration = 60;
 export const dynamic = "force-dynamic";
@@ -104,28 +105,15 @@ export async function POST(request: NextRequest) {
       });
 
       const nowIso = new Date().toISOString();
-      if (rows.length === 1) {
+      for (const row of rows) {
+        const update: Record<string, unknown> = {
+          channel_log: { ...(row.channel_log ?? {}), email: nowIso },
+        };
+        if (rows.length === 1) update.message_text = messageText;
         const { error: updErr } = await supabase
           .from("reminders")
-          .update({
-            status: "sent",
-            channel: "email",
-            sent_at: nowIso,
-            message_text: messageText,
-          })
-          .eq("id", rows[0].id);
-        if (updErr) {
-          return NextResponse.json({ error: updErr.message }, { status: 500 });
-        }
-      } else {
-        const { error: updErr } = await supabase
-          .from("reminders")
-          .update({
-            status: "sent",
-            channel: "email",
-            sent_at: nowIso,
-          })
-          .in("id", ids);
+          .update(update)
+          .eq("id", row.id);
         if (updErr) {
           return NextResponse.json({ error: updErr.message }, { status: 500 });
         }
@@ -186,10 +174,7 @@ export async function POST(request: NextRequest) {
     db.reminders = db.reminders.map((r) =>
       idSet.has(r.id)
         ? {
-            ...r,
-            status: "sent",
-            channel: "email",
-            sent_at: nowIso,
+            ...withChannelUsed(r, "email", nowIso),
             message_text: targets.length === 1 ? messageText : r.message_text,
           }
         : r

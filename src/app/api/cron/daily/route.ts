@@ -7,6 +7,7 @@ import { readLocalDb, writeLocalDb } from "@/lib/local-db";
 import { runDailyMaintenance } from "@/lib/schedule";
 import { createRideCareTransporter, isGmailConfigured, sendRideCareEmail } from "@/lib/mailer";
 import { getReminderMeta } from "@/lib/templates";
+import { channelLog, isDueForAutoEmail, withChannelUsed } from "@/lib/reminder-channels";
 import { todayISO } from "@/lib/utils";
 import type {
   AppSettings,
@@ -196,7 +197,7 @@ async function handleCron(request: NextRequest, allowOwnerSession: boolean) {
 
       const customerMap = new Map(nextDb.customers.map((c) => [c.id, c]));
       const todaysPending = nextDb.reminders.filter(
-        (r) => r.status === "pending" && r.due_date === today
+        (r) => isDueForAutoEmail(r, today)
       );
 
       const transporter = gmailReady ? createRideCareTransporter() : null;
@@ -229,9 +230,7 @@ async function handleCron(request: NextRequest, allowOwnerSession: boolean) {
             const { error: updErr } = await admin
               .from("reminders")
               .update({
-                status: "sent",
-                channel: "email",
-                sent_at: new Date().toISOString(),
+                channel_log: { ...channelLog(rem), email: new Date().toISOString() },
               })
               .eq("id", rem.id);
             if (updErr) throw new Error(updErr.message);
@@ -304,7 +303,7 @@ async function handleCron(request: NextRequest, allowOwnerSession: boolean) {
 
   try {
     for (const rem of updated.reminders) {
-      if (rem.status !== "pending" || rem.due_date !== today) continue;
+      if (!isDueForAutoEmail(rem, today)) continue;
       if (Date.now() - startedAt > CRON_SOFT_TIME_BUDGET_MS) break;
       const customer = customerMap.get(rem.customer_id);
       if (!customer?.email) {
@@ -337,7 +336,7 @@ async function handleCron(request: NextRequest, allowOwnerSession: boolean) {
   if (sentIds.size > 0) {
     const nowIso = new Date().toISOString();
     updated.reminders = updated.reminders.map((r) =>
-      sentIds.has(r.id) ? { ...r, status: "sent", channel: "email", sent_at: nowIso } : r
+      sentIds.has(r.id) ? withChannelUsed(r, "email", nowIso) : r
     );
   }
 
