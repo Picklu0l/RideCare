@@ -5,8 +5,10 @@ import Link from "next/link";
 import {
   AlertTriangle,
   ArrowRight,
+  BarChart3,
   CalendarDays,
   Landmark,
+  Link2,
   MessageSquareText,
   Sparkles,
   Users,
@@ -19,10 +21,10 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Avatar, EmptyState, PageHeader } from "@/components/ui/page";
 import { computeServiceState } from "@/lib/schedule";
-import { REMINDER_TYPE_META, splitBilingualMessage } from "@/lib/templates";
+import { getReminderMeta, splitBilingualMessage } from "@/lib/templates";
 import { LoanProgress } from "@/components/loan-progress";
 import { formatRupees } from "@/lib/loan";
-import { daysBetween, formatShortDate, parseISODate } from "@/lib/utils";
+import { daysBetween, formatShortDate, isPlaceholderLink, parseISODate } from "@/lib/utils";
 
 const EMI_WINDOW_DAYS = 7;
 
@@ -124,10 +126,10 @@ export default function DashboardPage() {
   );
 
   const groupCounts = useMemo(() => {
-    const counts = { service: 0, emi: 0, feedback: 0, delivery: 0 };
+    const counts = { service: 0, emi: 0, feedback: 0, delivery: 0, wishes: 0 };
     for (const r of db.reminders) {
       if (r.status !== "pending" || r.due_date > today) continue;
-      counts[REMINDER_TYPE_META[r.type].group] += 1;
+      counts[getReminderMeta(r.type).group] += 1;
     }
     return counts;
   }, [db.reminders, today]);
@@ -169,7 +171,7 @@ export default function DashboardPage() {
       items.push({
         id: `rem-${rem.id}`,
         name: customer.name,
-        subtitle: `${REMINDER_TYPE_META[rem.type].label} · ${formatShortDate(rem.due_date)}`,
+        subtitle: `${getReminderMeta(rem.type).label} · ${formatShortDate(rem.due_date)}`,
         badge: `${daysBetween(rem.due_date, today)}d late`,
         variant: "rose",
         href: `/messages?highlight=${rem.id}`,
@@ -179,6 +181,11 @@ export default function DashboardPage() {
 
     return items.sort((a, b) => a.sortDate.localeCompare(b.sortDate)).slice(0, 6);
   }, [customerMap, db.reminders, db.services, scootyMap, today]);
+
+  const needsLinkSetup =
+    isPlaceholderLink(db.settings.google_review_link) ||
+    !db.settings.google_review_link.trim() ||
+    isPlaceholderLink(db.settings.booking_link);
 
   if (loading) {
     return (
@@ -200,6 +207,7 @@ export default function DashboardPage() {
     { label: "EMI", count: groupCounts.emi },
     { label: "Feedback & reviews", count: groupCounts.feedback },
     { label: "Delivery", count: groupCounts.delivery },
+    { label: "Wishes", count: groupCounts.wishes },
   ];
 
   return (
@@ -208,7 +216,30 @@ export default function DashboardPage() {
         eyebrow={formatLongDay(today)}
         title={`Hello, ${db.settings.owner_name.split(" ")[0] || "there"}`}
         subtitle="Everything due today, worked out automatically."
+        actions={
+          <Button asChild variant="outline" size="sm" className="self-start sm:self-auto">
+            <Link href="/reports">
+              <BarChart3 className="h-4 w-4 text-brand" />
+              Monthly report
+            </Link>
+          </Button>
+        }
       />
+
+      {needsLinkSetup && (
+        <div className="flex flex-col gap-3 rounded-2xl border border-amber-300/80 bg-accent-soft px-4 py-3.5 text-[13px] text-accent-ink sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-start gap-2.5">
+            <Link2 className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>
+              <b>Add your Google review link in Settings</b> so review messages include your real
+              showroom review URL.
+            </span>
+          </div>
+          <Button asChild size="sm" variant="outline" className="shrink-0 self-start sm:self-auto">
+            <Link href="/settings">Open settings</Link>
+          </Button>
+        </div>
+      )}
 
       <section className="rise-in relative overflow-hidden rounded-3xl bg-side p-6 text-white shadow-lift sm:p-8">
         <div className="pointer-events-none absolute -right-16 -top-20 h-64 w-64 rounded-full bg-brand/60 blur-3xl" />
@@ -311,7 +342,7 @@ export default function DashboardPage() {
               {todaysReminders.slice(0, 6).map((rem) => {
                 const customer = customerMap.get(rem.customer_id);
                 const scooty = customer ? scootyByCustomer.get(customer.id) : undefined;
-                const meta = REMINDER_TYPE_META[rem.type];
+                const meta = getReminderMeta(rem.type);
                 const { en } = splitBilingualMessage(rem.message_text);
                 return (
                   <li key={rem.id}>

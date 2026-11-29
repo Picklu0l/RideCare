@@ -1,8 +1,8 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Bike, CalendarCheck, Landmark, UserRound } from "lucide-react";
+import { AlertTriangle, Bike, CalendarCheck, Landmark, UserRound } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -11,7 +11,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { Input, Label } from "@/components/ui/input";
+import { Input, Label, Textarea } from "@/components/ui/input";
 import { useRideCare } from "@/components/ridecare-provider";
 import {
   LoanFields,
@@ -19,6 +19,7 @@ import {
   loanFormToInput,
   validateLoanForm,
 } from "@/components/loan-fields";
+import { normalizeIndianPhone } from "@/lib/utils";
 
 function SectionTitle({ icon, children }: { icon: React.ReactNode; children: React.ReactNode }) {
   return (
@@ -33,16 +34,27 @@ function SectionTitle({ icon, children }: { icon: React.ReactNode; children: Rea
 
 function AddDeliveryForm({ onClose }: { onClose: () => void }) {
   const router = useRouter();
-  const { today, addDelivery, notify } = useRideCare();
+  const { db, today, addDelivery, notify } = useRideCare();
 
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
+  const [dob, setDob] = useState("");
+  const [address, setAddress] = useState("");
+  const [notes, setNotes] = useState("");
   const [model, setModel] = useState("");
   const [deliveryDate, setDeliveryDate] = useState(today);
   const [hasLoan, setHasLoan] = useState(false);
   const [loanForm, setLoanForm] = useState(() => initialLoanForm());
   const [submitting, setSubmitting] = useState(false);
+
+  const existingMatch = useMemo(() => {
+    const normalized = normalizeIndianPhone(phone);
+    if (normalized.length < 10) return null;
+    return (
+      db.customers.find((c) => normalizeIndianPhone(c.phone) === normalized) ?? null
+    );
+  }, [db.customers, phone]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -67,6 +79,9 @@ function AddDeliveryForm({ onClose }: { onClose: () => void }) {
         name,
         phone,
         email,
+        dob: dob || undefined,
+        address,
+        notes,
         model,
         delivery_date: deliveryDate,
         hasLoan,
@@ -125,7 +140,50 @@ function AddDeliveryForm({ onClose }: { onClose: () => void }) {
               placeholder="name@example.com"
             />
           </div>
+          <div>
+            <Label htmlFor="ad-dob">
+              Birthday <span className="font-normal text-faint">(optional)</span>
+            </Label>
+            <Input
+              id="ad-dob"
+              type="date"
+              value={dob}
+              onChange={(e) => setDob(e.target.value)}
+            />
+          </div>
+          <div>
+            <Label htmlFor="ad-address">
+              Address <span className="font-normal text-faint">(optional)</span>
+            </Label>
+            <Input
+              id="ad-address"
+              value={address}
+              onChange={(e) => setAddress(e.target.value)}
+              placeholder="Area / street"
+            />
+          </div>
+          <div className="sm:col-span-2">
+            <Label htmlFor="ad-notes">
+              Notes <span className="font-normal text-faint">(optional)</span>
+            </Label>
+            <Textarea
+              id="ad-notes"
+              rows={2}
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              placeholder="Color preference, helmet given, spare key note…"
+            />
+          </div>
         </div>
+        {existingMatch && (
+          <div className="mt-3 flex items-start gap-2.5 rounded-xl border border-amber-300/80 bg-accent-soft px-3.5 py-2.5 text-xs font-semibold text-accent-ink">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>
+              Phone matches existing customer <b>{existingMatch.name}</b>. Saving will create a
+              separate customer record.
+            </span>
+          </div>
+        )}
       </section>
 
       <section>
@@ -158,11 +216,7 @@ function AddDeliveryForm({ onClose }: { onClose: () => void }) {
         <SectionTitle icon={<Landmark className="h-3.5 w-3.5" />}>Loan EMI</SectionTitle>
         <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-line-strong bg-surface-2 px-4 py-3">
           <span className="text-sm font-semibold text-ink">This scooty is on a loan</span>
-          <span
-            className={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${
-              hasLoan ? "bg-brand" : "bg-line-strong"
-            }`}
-          >
+          <span className="relative inline-flex items-center">
             <input
               type="checkbox"
               checked={hasLoan}
@@ -170,10 +224,16 @@ function AddDeliveryForm({ onClose }: { onClose: () => void }) {
               className="peer sr-only"
             />
             <span
-              className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${
-                hasLoan ? "left-[22px]" : "left-0.5"
+              className={`relative h-6 w-11 shrink-0 rounded-full transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-brand/50 peer-focus-visible:ring-offset-2 ${
+                hasLoan ? "bg-brand" : "bg-line-strong"
               }`}
-            />
+            >
+              <span
+                className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${
+                  hasLoan ? "left-[22px]" : "left-0.5"
+                }`}
+              />
+            </span>
           </span>
         </label>
         {hasLoan && <LoanFields idPrefix="ad-loan" value={loanForm} onChange={setLoanForm} />}

@@ -33,6 +33,7 @@ export async function updateSession(request: NextRequest) {
   } = await supabase.auth.getUser();
 
   const pathname = request.nextUrl.pathname;
+  const isApiPath = pathname.startsWith("/api/");
   const isPublicPath =
     pathname === "/login" ||
     pathname.startsWith("/api/cron") ||
@@ -42,6 +43,9 @@ export async function updateSession(request: NextRequest) {
     pathname.startsWith("/icons/");
 
   if (!user && !isPublicPath) {
+    if (isApiPath) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
     const loginUrl = request.nextUrl.clone();
     loginUrl.pathname = "/login";
     loginUrl.searchParams.set("next", pathname);

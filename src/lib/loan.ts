@@ -1,6 +1,6 @@
 import type { Loan, NewLoanInput } from "@/types/ridecare";
 import { FINANCE_COMPANIES } from "@/lib/config";
-import { parseISODate, toISODate } from "@/lib/utils";
+import { dateInIndia, parseISODate, toISODate } from "@/lib/utils";
 
 const LOAN_COMPANIES = FINANCE_COMPANIES.map((c) => c.name);
 export const DEFAULT_TENURE_MONTHS = 12;
@@ -21,7 +21,7 @@ function emiDateInMonth(year: number, monthIndex: number, emiDay: number): strin
 }
 
 /** The first date after `dateStr` that falls on `emiDay` of a month. */
-function firstEmiDateAfter(dateStr: string, emiDay: number): string {
+export function firstEmiDateAfter(dateStr: string, emiDay: number): string {
   const base = parseISODate(dateStr);
   const y = base.getUTCFullYear();
   const m = base.getUTCMonth();
@@ -72,20 +72,21 @@ export function advanceLoanOneCycle(loan: Loan): Loan {
   };
 }
 
-/** The loan starts on the delivery date; the first EMI is the company's next fixed date. */
+/** The loan starts on `start_date || deliveryDate`; the first EMI is the company's next fixed date. */
 export function buildLoan(
   base: { id: string; customer_id: string; scooty_id: string; created_at: string },
   input: NewLoanInput,
   deliveryDate: string
 ): Loan {
   const company = emiDayFor(input.company) ? input.company : LOAN_COMPANIES[0];
+  const anchorDate = input.start_date || deliveryDate;
   return {
     ...base,
     company,
     emi_amount: Math.max(0, Math.round(input.emi_amount)),
     tenure_months: Math.max(1, Math.round(input.tenure_months)),
     emis_paid: 0,
-    next_emi_date: firstEmiDateAfter(deliveryDate, emiDayFor(company) ?? 1),
+    next_emi_date: firstEmiDateAfter(anchorDate, emiDayFor(company) ?? 1),
     status: "active",
   };
 }
@@ -99,7 +100,7 @@ export function normalizeLoan(raw: Partial<Loan> & { id: string }): Loan {
     emi_amount: Number(raw.emi_amount) || 0,
     tenure_months: Number(raw.tenure_months) || DEFAULT_TENURE_MONTHS,
     emis_paid: Number(raw.emis_paid) || 0,
-    next_emi_date: raw.next_emi_date || (raw.created_at || new Date().toISOString()).slice(0, 10),
+    next_emi_date: raw.next_emi_date || dateInIndia(raw.created_at || new Date().toISOString()),
     status: raw.status === "closed" ? "closed" : "active",
     created_at: raw.created_at || new Date().toISOString(),
   };

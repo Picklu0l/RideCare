@@ -1,5 +1,5 @@
-const CACHE_NAME = "ridecare-shell-v2";
-const STATIC_ASSETS = ["/", "/customers", "/messages", "/settings", "/manifest.json", "/icons/icon-192.png", "/icons/icon-512.png"];
+const CACHE_NAME = "ridecare-shell-v3";
+const STATIC_ASSETS = ["/manifest.json", "/icons/icon-192.png", "/icons/icon-512.png"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -31,13 +31,15 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Network-first for HTML navigations so fresh data always loads when online
+  // Network-first for HTML navigations; only cache authenticated 200 non-redirect pages
   if (request.mode === "navigate") {
     event.respondWith(
       fetch(request)
         .then((response) => {
-          const clone = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(request, clone)).catch(() => undefined);
+          if (response.ok && !response.redirected && url.pathname !== "/login") {
+            const clone = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(request, clone)).catch(() => undefined);
+          }
           return response;
         })
         .catch(() => caches.match(request).then((cached) => cached || caches.match("/")))
@@ -55,7 +57,7 @@ self.addEventListener("fetch", (event) => {
       caches.match(request).then((cached) => {
         const networkFetch = fetch(request)
           .then((response) => {
-            if (response.ok) {
+            if (response.ok && !response.redirected) {
               const clone = response.clone();
               caches.open(CACHE_NAME).then((cache) => cache.put(request, clone)).catch(() => undefined);
             }

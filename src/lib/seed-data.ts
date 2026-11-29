@@ -24,6 +24,7 @@ interface SeedCustomer {
   email: string | null;
   address: string;
   notes: string;
+  dob?: string | null;
   scooty: {
     model: string;
     delivery_date: string;
@@ -50,14 +51,15 @@ export function createSeedDatabase(): RideCareDatabase {
     const due = addDays(today, days);
     return { due, delivery: addMonthsSafe(due, -n) };
   };
+  const birthdayOn = (dateStr: string, birthYear: number) => `${birthYear}-${dateStr.slice(5, 10)}`;
 
   const settings: AppSettings = {
     id: "default",
     owner_name: "Biswajit Howladar",
     business_name: "RideCare Motors",
     sender_email: "ridecare.motors@gmail.com",
-    google_review_link: "https://g.page/r/ridecare-motors/review",
-    booking_link: "https://ridecare-motors.example.com/book",
+    google_review_link: "https://g.page/r/ridecare-kolkata/review",
+    booking_link: "https://wa.me/919830011223?text=Book%20service",
     updated_at: nowIso,
   };
 
@@ -81,6 +83,7 @@ export function createSeedDatabase(): RideCareDatabase {
       email: "arindam.ghosh@example.com",
       address: "212 Dum Dum Park, Kolkata 700055",
       notes: "Delivered today. Prefers WhatsApp in Bengali.",
+      dob: birthdayOn(addDays(today, 4), 1995),
       scooty: {
         model: "TVS Ntorq 125",
         delivery_date: today,
@@ -98,6 +101,7 @@ export function createSeedDatabase(): RideCareDatabase {
       email: null,
       address: "14 Shibpur Tram Depot, Howrah 711102",
       notes: "Prefers a Bengali voice note follow-up.",
+      dob: birthdayOn(today, 1998),
       scooty: {
         model: "Bajaj Chetak 2903",
         delivery_date: addDays(today, -3),
@@ -244,6 +248,7 @@ export function createSeedDatabase(): RideCareDatabase {
       email: seed.email,
       address: seed.address,
       notes: seed.notes,
+      dob: seed.dob ?? null,
       created_at: seed.scooty.delivery_date + "T09:30:00.000Z",
     };
     const scooty: Scooty = {

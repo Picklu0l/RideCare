@@ -7,7 +7,14 @@ import type {
   ServiceRecord,
 } from "@/types/ridecare";
 import { renderBilingualMessage } from "@/lib/templates";
-import { addDays, addMonthsSafe, daysBetween, generateUuid } from "@/lib/utils";
+import {
+  addDays,
+  addMonthsSafe,
+  daysBetween,
+  deterministicUuid,
+  generateUuid,
+  toISODate,
+} from "@/lib/utils";
 import { emiNumber, formatRupees, rollLoanWithEvents } from "@/lib/loan";
 import { EMI_REMINDER_DAYS_BEFORE } from "@/lib/config";
 import { makeActivity } from "@/lib/activity-entry";
@@ -28,7 +35,11 @@ export interface ComputedServiceState {
   applicableCharge: number;
 }
 
-export function computeServiceState(service: ServiceRecord, today: string): ComputedServiceState {
+export function computeServiceState(
+  service: ServiceRecord,
+  today: string,
+  opts?: { ignoreVoidStatus?: boolean }
+): ComputedServiceState {
   const graceEndDate = getGraceEndDate(service.due_date);
   const daysUntilDue = daysBetween(today, service.due_date);
   const daysOverdue = -daysUntilDue; // positive when today > due_date
@@ -55,7 +66,7 @@ export function computeServiceState(service: ServiceRecord, today: string): Comp
     };
   }
 
-  if (service.status === "void" || today > graceEndDate) {
+  if ((!opts?.ignoreVoidStatus && service.status === "void") || today > graceEndDate) {
     return {
       effectiveStatus: "void",
       graceEndDate,
@@ -122,6 +133,7 @@ export function generateScootyServices(scootyId: string, deliveryDate: string): 
 
 const REMINDER_CATCHUP_DAYS = 7;
 const GOOGLE_REVIEW_AFTER_DELIVERY_DAYS = 3;
+const BIRTHDAY_LOOKAHEAD_DAYS = 30;
 
 interface ExpectedReminder {
   customerId: string;
@@ -145,7 +157,6 @@ interface ExpectedReminder {
 const SERVICE_PENDING_TYPES: ReminderType[] = [
   "service_reminder_7d",
   "service_due",
-  "booking_link",
   "service_grace_ending",
 ];
 
@@ -153,16 +164,24 @@ function reminderKey(r: { type: string; ref_id: string | null; due_date: string 
   return `${r.type}|${r.ref_id ?? ""}|${r.due_date}`;
 }
 
+function birthdayInYear(dob: string, year: number): string {
+  const month = Number(dob.slice(5, 7)) || 1;
+  const day = Number(dob.slice(8, 10)) || 1;
+  const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  return toISODate(new Date(Date.UTC(year, month - 1, Math.min(day, lastDay))));
+}
+
 /**
  * Every reminder the rules say should exist for the current data, each on its own date:
- * delivery thank-you (day 0), Google review (+3), per free service: 7 days before, due day,
- * booking link (due day), last grace day, void notice (day after grace); after a visit:
+ * delivery thank-you (day 0), Google review (+3), per free service: 7 days before, due day
+ * (which carries the booking link), last grace day, void notice (day after grace); after a visit:
  * feedback (+1) and Google review (+2); EMI: one reminder, EMI_REMINDER_DAYS_BEFORE days
- * before each EMI date.
+ * before each EMI date; Customer birthday: within [today - 7d, today + 30d].
  */
-function computeExpectedReminders(db: RideCareDatabase): ExpectedReminder[] {
+function computeExpectedReminders(db: RideCareDatabase, today: string): ExpectedReminder[] {
   const out: ExpectedReminder[] = [];
   const scootyById = new Map(db.scooties.map((s) => [s.id, s]));
+  const scootyByCustomer = new Map(db.scooties.map((s) => [s.customer_id, s]));
 
   for (const scooty of db.scooties) {
     const base = { model: scooty.model };
@@ -199,7 +218,6 @@ function computeExpectedReminders(db: RideCareDatabase): ExpectedReminder[] {
     if (svc.status === "pending") {
       if (!svc.km_triggered) add("service_reminder_7d", addDays(svc.due_date, -7));
       add("service_due", svc.due_date);
-      add("booking_link", svc.due_date);
       add("service_grace_ending", graceEnd);
       add("service_void", addDays(graceEnd, 1));
     } else if (svc.status === "void") {
@@ -225,6 +243,27 @@ function computeExpectedReminders(db: RideCareDatabase): ExpectedReminder[] {
       out.push({ customerId: loan.customer_id, type, refId: loan.id, dueDate, ctx });
     const remindOn = emiReminderDate(loan.next_emi_date);
     add("emi_reminder", scooty && remindOn < scooty.delivery_date ? scooty.delivery_date : remindOn);
+  }
+
+  const currentYear = Number(today.slice(0, 4));
+  const birthdayWindowStart = addDays(today, -REMINDER_CATCHUP_DAYS);
+  const birthdayWindowEnd = addDays(today, BIRTHDAY_LOOKAHEAD_DAYS);
+
+  for (const customer of db.customers) {
+    if (!customer.dob || customer.dob.length < 10) continue;
+    const scooty = scootyByCustomer.get(customer.id);
+    for (const yr of [currentYear, currentYear + 1]) {
+      const bday = birthdayInYear(customer.dob, yr);
+      if (bday >= birthdayWindowStart && bday <= birthdayWindowEnd) {
+        out.push({
+          customerId: customer.id,
+          type: "birthday_wish",
+          refId: customer.id,
+          dueDate: bday,
+          ctx: { model: scooty?.model || "Scooty" },
+        });
+      }
+    }
   }
 
   return out;
@@ -253,7 +292,8 @@ export interface MaintenanceResult {
  *    monthly date; when the paid count reaches the tenure the loan closes,
  * 3. missing reminder rows are created (future dates included; past ones only inside a
  *    short catch-up window so older history is not resurrected),
- * 4. still-pending reminders that no longer apply (service done/void, loan closed) are dropped.
+ * 4. still-pending reminders that no longer apply (service done/void, loan closed,
+ *    paid EMI, legacy duplicate booking_link, or changed customer DOB) are dropped.
  */
 export function runDailyMaintenance(
   db: RideCareDatabase,
@@ -274,20 +314,22 @@ export function runDailyMaintenance(
     if (loan.status === "active" && loan.next_emi_date < today) {
       const { loan: rolled, events } = rollLoanWithEvents(loan, today);
       for (const ev of events) {
-        addedActivity.push(
-          makeActivity(
-            {
-              customer_id: loan.customer_id,
-              scooty_id: loan.scooty_id,
-              kind: ev.closed ? "loan_closed" : "emi_paid",
-              title: ev.closed
-                ? `Loan closed: all ${loan.tenure_months} EMIs paid`
-                : `EMI ${ev.emiNo} of ${loan.tenure_months} paid`,
-              detail: `${loan.company} · ${formatRupees(loan.emi_amount)} · due ${ev.emiDate}`,
-            },
-            `${ev.emiDate}T12:00:00.000Z`
-          )
+        const entry = makeActivity(
+          {
+            customer_id: loan.customer_id,
+            scooty_id: loan.scooty_id,
+            kind: ev.closed ? "loan_closed" : "emi_paid",
+            title: ev.closed
+              ? `Loan closed: all ${loan.tenure_months} EMIs paid`
+              : `EMI ${ev.emiNo} of ${loan.tenure_months} paid`,
+            detail: `${loan.company} · ${formatRupees(loan.emi_amount)} · due ${ev.emiDate}`,
+          },
+          `${ev.emiDate}T12:00:00.000Z`
         );
+        entry.id = deterministicUuid(
+          `emi-activity|${loan.id}|${ev.emiDate}|${ev.closed ? "closed" : ev.emiNo}`
+        );
+        addedActivity.push(entry);
       }
       rolledLoans.push({
         id: loan.id,
@@ -305,7 +347,7 @@ export function runDailyMaintenance(
   const serviceById = new Map(services.map((s) => [s.id, s]));
   const loanById = new Map(loans.map((l) => [l.id, l]));
   const expectedKeys = new Set(
-    computeExpectedReminders(working).map((e) =>
+    computeExpectedReminders(working, today).map((e) =>
       reminderKey({ type: e.type, ref_id: e.refId, due_date: e.dueDate })
     )
   );
@@ -313,24 +355,30 @@ export function runDailyMaintenance(
   const kept: Reminder[] = [];
   for (const r of db.reminders) {
     let stale = false;
-    if (r.status === "pending" && r.ref_id) {
-      const svc = serviceById.get(r.ref_id);
-      if (svc) {
-        if (SERVICE_PENDING_TYPES.includes(r.type)) stale = svc.status !== "pending";
-        else if (r.type === "service_void") stale = svc.status === "done" || svc.status === "paid";
-        if (
-          !stale &&
-          svc.status === "pending" &&
-          (SERVICE_PENDING_TYPES.includes(r.type) || r.type === "service_void")
-        ) {
-          const moved = r.due_date >= today && !expectedKeys.has(reminderKey(r));
-          const pulledEarly = svc.km_triggered === true && r.type === "service_reminder_7d";
-          stale = moved || pulledEarly;
+    if (r.status === "pending") {
+      if (r.type === "booking_link") {
+        stale = true;
+      } else if (r.type === "birthday_wish") {
+        stale = !expectedKeys.has(reminderKey(r));
+      } else if (r.ref_id) {
+        const svc = serviceById.get(r.ref_id);
+        if (svc) {
+          if (SERVICE_PENDING_TYPES.includes(r.type)) stale = svc.status !== "pending";
+          else if (r.type === "service_void") stale = svc.status === "done" || svc.status === "paid";
+          if (
+            !stale &&
+            svc.status === "pending" &&
+            (SERVICE_PENDING_TYPES.includes(r.type) || r.type === "service_void")
+          ) {
+            const moved = r.due_date >= today && !expectedKeys.has(reminderKey(r));
+            const pulledEarly = svc.km_triggered === true && r.type === "service_reminder_7d";
+            stale = moved || pulledEarly;
+          }
         }
-      }
-      const loan = loanById.get(r.ref_id);
-      if (loan && r.type === "emi_reminder") {
-        stale = loan.status !== "active" || (r.due_date >= today && !expectedKeys.has(reminderKey(r)));
+        const loan = loanById.get(r.ref_id);
+        if (loan && r.type === "emi_reminder") {
+          stale = loan.status !== "active" || !expectedKeys.has(reminderKey(r));
+        }
       }
     }
     if (stale) removedReminderIds.push(r.id);
@@ -338,12 +386,15 @@ export function runDailyMaintenance(
   }
 
   const existing = new Set(kept.map(reminderKey));
+  const existingActivityIds = new Set(working.activity.map((a) => a.id));
+  const dedupedActivity = addedActivity.filter((a) => !existingActivityIds.has(a.id));
+
   const customers = new Map(db.customers.map((c) => [c.id, c]));
   const earliest = addDays(today, -REMINDER_CATCHUP_DAYS);
   const nowIso = new Date().toISOString();
   const addedReminders: Reminder[] = [];
 
-  for (const exp of computeExpectedReminders(working)) {
+  for (const exp of computeExpectedReminders(working, today)) {
     if (exp.dueDate < earliest) continue;
     const customer = customers.get(exp.customerId);
     if (!customer) continue;
@@ -374,14 +425,15 @@ export function runDailyMaintenance(
     db: {
       ...working,
       reminders: [...addedReminders, ...kept],
-      activity: addedActivity.length > 0 ? [...addedActivity, ...working.activity] : working.activity,
+      activity:
+        dedupedActivity.length > 0 ? [...dedupedActivity, ...working.activity] : working.activity,
     },
     result: {
       voidedServiceIds,
       rolledLoans,
       addedReminders,
       removedReminderIds,
-      addedActivity,
+      addedActivity: dedupedActivity,
       voidedServicesCount: voidedServiceIds.length,
       rolledLoansCount: rolledLoans.length,
       generatedRemindersCount: addedReminders.length,

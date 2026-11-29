@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
+  BarChart3,
   Bike,
   CheckCircle2,
   Download,
@@ -13,9 +14,10 @@ import {
   Plus,
   Settings,
   Users,
+  WifiOff,
   X,
 } from "lucide-react";
-import { useRideCare } from "@/components/ridecare-provider";
+import { clearOfflineCache, useRideCare } from "@/components/ridecare-provider";
 import { AddDeliveryDialog } from "@/components/add-delivery-dialog";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -40,10 +42,36 @@ function BrandMark({ size = "md" }: { size?: "sm" | "md" }) {
   );
 }
 
+function formatSyncTime(iso: string | null): string {
+  if (!iso) return "";
+  try {
+    return new Intl.DateTimeFormat("en-IN", {
+      timeZone: "Asia/Kolkata",
+      day: "numeric",
+      month: "short",
+      hour: "numeric",
+      minute: "2-digit",
+      hour12: true,
+    }).format(new Date(iso));
+  } catch {
+    return "";
+  }
+}
+
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { db, today, mode, toasts, dismissToast, openAddDelivery } = useRideCare();
+  const {
+    db,
+    today,
+    mode,
+    isOffline,
+    usingCachedData,
+    lastSyncedAt,
+    toasts,
+    dismissToast,
+    openAddDelivery,
+  } = useRideCare();
 
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
 
@@ -77,23 +105,39 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }
 
   const navItems = [
-    { href: "/", label: "Dashboard", icon: LayoutDashboard, match: (p: string) => p === "/" },
+    {
+      href: "/",
+      label: "Dashboard",
+      mobileLabel: "Home",
+      icon: LayoutDashboard,
+      match: (p: string) => p === "/",
+    },
     {
       href: "/customers",
       label: "Customers",
+      mobileLabel: "Customers",
       icon: Users,
       match: (p: string) => p.startsWith("/customers"),
     },
     {
       href: "/messages",
       label: "Messages",
+      mobileLabel: "Messages",
       icon: MessageSquareText,
       badge: pendingMessagesCount,
       match: (p: string) => p.startsWith("/messages"),
     },
     {
+      href: "/reports",
+      label: "Reports",
+      mobileLabel: "Reports",
+      icon: BarChart3,
+      match: (p: string) => p.startsWith("/reports"),
+    },
+    {
       href: "/settings",
       label: "Settings",
+      mobileLabel: "Settings",
       icon: Settings,
       match: (p: string) => p.startsWith("/settings"),
     },
@@ -107,6 +151,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   };
 
   const handleSignOut = async () => {
+    clearOfflineCache();
     if (!isSupabaseConfigured()) return;
     const supabase = createSupabaseBrowserClient();
     await supabase.auth.signOut();
@@ -114,16 +159,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <div className="flex min-h-dvh flex-col bg-paper text-ink md:flex-row">
+    <div className="flex min-h-dvh flex-col bg-paper text-ink md:flex-row print:bg-white">
       {/* Sidebar: icon rail on tablet, full on laptop */}
-      <aside className="fixed inset-y-0 z-30 hidden flex-col bg-side text-[#c3c2da] md:flex md:w-[76px] lg:w-64">
+      <aside className="no-print fixed inset-y-0 z-30 hidden flex-col bg-side text-[#c3c2da] md:flex md:w-[76px] lg:w-64 print:hidden">
         <div className="flex h-[72px] items-center gap-3 px-[18px] lg:px-6">
           <BrandMark />
           <div className="hidden min-w-0 lg:block">
             <div className="font-display text-[1.15rem] font-semibold leading-none tracking-tight text-white">
               RideCare
             </div>
-            <div className="mt-1 truncate text-[11px] text-[#8f8eae]">
+            <div className="mt-1 truncate text-[11px] text-[#9b9ab6]">
               {db.settings.business_name || "Scooty care"}
             </div>
           </div>
@@ -141,7 +186,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </Button>
         </div>
 
-        <nav className="flex-1 space-y-1 px-3.5 lg:px-5">
+        <nav aria-label="Primary navigation" className="flex-1 space-y-1 px-3.5 lg:px-5">
           {navItems.map((item) => {
             const active = item.match(pathname);
             const Icon = item.icon;
@@ -150,11 +195,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 key={item.href}
                 href={item.href}
                 title={item.label}
+                aria-current={active ? "page" : undefined}
                 className={cn(
                   "group relative flex h-11 items-center justify-center rounded-xl text-sm font-semibold transition-colors lg:justify-between lg:px-3.5",
                   active
                     ? "bg-white/[0.09] text-white"
-                    : "text-[#a3a2c0] hover:bg-white/[0.05] hover:text-white"
+                    : "text-[#b2b1cc] hover:bg-white/[0.05] hover:text-white"
                 )}
               >
                 {active && (
@@ -200,11 +246,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <span
                 className={cn(
                   "h-2 w-2 shrink-0 rounded-full",
-                  mode === "supabase" ? "bg-emerald-400" : "bg-accent"
+                  isOffline
+                    ? "bg-amber-400"
+                    : mode === "supabase"
+                    ? "bg-emerald-400"
+                    : "bg-accent"
                 )}
               />
               <span className="hidden truncate text-[11px] font-semibold text-[#c3c2da] lg:inline">
-                {mode === "supabase" ? "Live sync" : "Demo data"}
+                {isOffline ? "Offline" : mode === "supabase" ? "Live sync" : "Demo data"}
               </span>
             </div>
           </div>
@@ -212,7 +262,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <button
               type="button"
               onClick={handleSignOut}
-              className="flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-xl text-xs font-semibold text-[#a3a2c0] hover:bg-white/5 hover:text-white"
+              className="flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-xl text-xs font-semibold text-[#b2b1cc] hover:bg-white/5 hover:text-white"
             >
               <LogOut className="h-3.5 w-3.5" />
               <span className="hidden lg:inline">Sign out</span>
@@ -222,7 +272,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </aside>
 
       {/* Mobile top bar */}
-      <header className="sticky top-0 z-30 flex h-[calc(4rem+env(safe-area-inset-top))] items-center justify-between gap-2 border-b border-line/70 bg-paper/90 pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] pt-[env(safe-area-inset-top)] backdrop-blur md:hidden">
+      <header className="no-print sticky top-0 z-30 flex h-[calc(4rem+env(safe-area-inset-top))] items-center justify-between gap-2 border-b border-line/70 bg-paper/90 pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] pt-[env(safe-area-inset-top)] backdrop-blur md:hidden print:hidden">
         <Link href="/" className="flex min-h-11 min-w-0 items-center gap-2.5">
           <BrandMark size="sm" />
           <div className="min-w-0">
@@ -233,17 +283,27 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <span
                 className={cn(
                   "h-1.5 w-1.5 rounded-full",
-                  mode === "supabase" ? "bg-emerald-500" : "bg-accent"
+                  isOffline
+                    ? "bg-amber-500"
+                    : mode === "supabase"
+                    ? "bg-emerald-500"
+                    : "bg-accent"
                 )}
               />
-              {mode === "supabase" ? "Live sync" : "Demo data"}
+              {isOffline ? "Offline" : mode === "supabase" ? "Live sync" : "Demo data"}
             </div>
           </div>
         </Link>
 
         <div className="flex shrink-0 items-center gap-2">
           {installPrompt && (
-            <Button variant="outline" size="sm" onClick={handleInstall} className="h-11 w-11 px-0">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleInstall}
+              aria-label="Install app"
+              className="h-11 w-11 px-0"
+            >
               <Download className="h-4 w-4" />
             </Button>
           )}
@@ -254,14 +314,36 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
       </header>
 
-      <main className="min-w-0 flex-1 pb-[calc(7rem+env(safe-area-inset-bottom))] md:pb-12 md:pl-[76px] lg:pl-64">
-        <div className="mx-auto max-w-6xl pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] py-6 sm:px-7 sm:py-9 lg:px-10">{children}</div>
+      <main className="min-w-0 flex-1 pb-[calc(7rem+env(safe-area-inset-bottom))] md:pb-12 md:pl-[76px] lg:pl-64 print:p-0 print:pb-0">
+        <div className="mx-auto max-w-6xl py-6 pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] sm:px-7 sm:py-9 lg:px-10 print:max-w-none print:p-0">
+          {(isOffline || usingCachedData) && (
+            <div
+              role="status"
+              className="no-print mb-5 flex items-start gap-3 rounded-2xl border border-amber-300/80 bg-accent-soft px-4 py-3 text-[13px] font-semibold text-accent-ink print:hidden"
+            >
+              <WifiOff className="mt-0.5 h-4 w-4 shrink-0" />
+              <div>
+                <span>
+                  {isOffline
+                    ? "You are offline. Showing your last synced snapshot (read-only until connected)."
+                    : "Could not reach the server. Showing your last saved snapshot."}
+                </span>
+                {lastSyncedAt && (
+                  <span className="ml-1.5 font-normal opacity-85">
+                    Last synced {formatSyncTime(lastSyncedAt)} IST.
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
+          {children}
+        </div>
       </main>
 
       {/* Mobile bottom navigation */}
       <nav
         aria-label="Primary mobile navigation"
-        className="fixed inset-x-[max(0.75rem,env(safe-area-inset-left))] bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-30 grid h-16 grid-cols-4 rounded-2xl bg-side/95 p-1.5 shadow-lift backdrop-blur md:hidden"
+        className="no-print fixed inset-x-[max(0.5rem,env(safe-area-inset-left))] bottom-[max(0.65rem,env(safe-area-inset-bottom))] z-30 grid h-16 grid-cols-5 rounded-2xl bg-side/95 p-1 shadow-lift backdrop-blur md:hidden print:hidden"
       >
         {navItems.map((item) => {
           const active = item.match(pathname);
@@ -270,20 +352,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <Link
               key={item.href}
               href={item.href}
+              aria-current={active ? "page" : undefined}
               className={cn(
-                "relative flex flex-col items-center justify-center gap-1 rounded-xl text-[10.5px] font-semibold transition-colors",
-                active ? "bg-white/10 text-white" : "text-[#9d9cbb]"
+                "relative flex min-w-0 flex-col items-center justify-center gap-1 rounded-xl px-1 text-[10px] font-semibold transition-colors",
+                active ? "bg-white/10 text-white" : "text-[#b2b1cc]"
               )}
             >
               <div className="relative">
-                <Icon className={cn("h-5 w-5", active && "text-accent")} strokeWidth={2} />
+                <Icon className={cn("h-[18px] w-[18px]", active && "text-accent")} strokeWidth={2} />
                 {typeof item.badge === "number" && item.badge > 0 && (
                   <span className="absolute -right-2.5 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-accent px-1 text-[10px] font-bold text-side tabular-nums">
                     {item.badge}
                   </span>
                 )}
               </div>
-              <span>{item.label}</span>
+              <span className="max-w-full truncate">{item.mobileLabel}</span>
             </Link>
           );
         })}
@@ -292,7 +375,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <AddDeliveryDialog />
 
       {toasts.length > 0 && (
-        <div className="pointer-events-none fixed right-3 top-[calc(4.5rem+env(safe-area-inset-top))] z-50 flex w-[calc(100%-24px)] max-w-sm flex-col gap-2 md:bottom-6 md:right-6 md:top-auto">
+        <div className="no-print pointer-events-none fixed right-3 top-[calc(4.5rem+env(safe-area-inset-top))] z-50 flex w-[calc(100%-24px)] max-w-sm flex-col gap-2 md:bottom-6 md:right-6 md:top-auto print:hidden">
           {toasts.map((toast) => (
             <div
               key={toast.id}

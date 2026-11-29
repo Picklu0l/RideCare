@@ -1,10 +1,12 @@
+import { timingSafeEqual } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { createSupabaseAdminClient, createSupabaseServerClient } from "@/lib/supabase/server";
+import { verifyRideCareOwner } from "@/lib/supabase/owner";
 import { readLocalDb, writeLocalDb } from "@/lib/local-db";
 import { runDailyMaintenance } from "@/lib/schedule";
-import { isGmailConfigured, sendRideCareEmail } from "@/lib/mailer";
-import { REMINDER_TYPE_META } from "@/lib/templates";
+import { createRideCareTransporter, isGmailConfigured, sendRideCareEmail } from "@/lib/mailer";
+import { getReminderMeta } from "@/lib/templates";
 import { todayISO } from "@/lib/utils";
 import type {
   AppSettings,
@@ -12,23 +14,39 @@ import type {
   Loan,
   MessageTemplate,
   Reminder,
-  ReminderType,
   RideCareDatabase,
   Scooty,
   ServiceRecord,
 } from "@/types/ridecare";
 
+export const maxDuration = 60;
+export const dynamic = "force-dynamic";
+
 const DAILY_EMAIL_CAP = 450; // Safe margin below Gmail's ~500/day limit
+const CRON_SOFT_TIME_BUDGET_MS = 48_000; // Leave headroom before 60s Hobby timeout
 
-async function isAuthorizedCronOrOwner(request: NextRequest): Promise<boolean> {
+function hasValidCronBearer(request: NextRequest): boolean {
   const secret = process.env.CRON_SECRET?.trim();
-  const authHeader = request.headers.get("authorization");
-  if (secret && authHeader === `Bearer ${secret}`) {
-    return true;
-  }
+  if (!secret) return false;
+  const authHeader = request.headers.get("authorization") || "";
+  const expected = `Bearer ${secret}`;
+  const a = Buffer.from(authHeader);
+  const b = Buffer.from(expected);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
 
-  // Allow Vercel Cron header when CRON_SECRET is not set in preview/local
-  if (!secret && request.headers.get("x-vercel-cron")) {
+function isSameOriginPost(request: NextRequest): boolean {
+  const origin = request.headers.get("origin");
+  if (!origin) return true; // non-browser callers already fail cookie auth unless cookies exist
+  try {
+    return new URL(origin).host === request.nextUrl.host;
+  } catch {
+    return false;
+  }
+}
+
+async function isAuthorized(request: NextRequest, allowOwnerSession: boolean): Promise<boolean> {
+  if (hasValidCronBearer(request)) {
     return true;
   }
 
@@ -36,23 +54,25 @@ async function isAuthorizedCronOrOwner(request: NextRequest): Promise<boolean> {
     return true; // Local Demo Mode
   }
 
+  if (!allowOwnerSession || !isSameOriginPost(request)) {
+    return false;
+  }
+
   try {
     const supabase = await createSupabaseServerClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-    return Boolean(user);
+    return await verifyRideCareOwner(supabase);
   } catch {
     return false;
   }
 }
 
-async function handleCron(request: NextRequest) {
-  const authorized = await isAuthorizedCronOrOwner(request);
+async function handleCron(request: NextRequest, allowOwnerSession: boolean) {
+  const authorized = await isAuthorized(request, allowOwnerSession);
   if (!authorized) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
+  const startedAt = Date.now();
   const today = todayISO();
   const gmailReady = isGmailConfigured();
   const maintenanceOnly = request.nextUrl.searchParams.get("scope") === "maintenance";
@@ -61,13 +81,13 @@ async function handleCron(request: NextRequest) {
     try {
       const admin = createSupabaseAdminClient();
       const [
-        { data: customers },
-        { data: scooties },
-        { data: services },
-        { data: loans },
-        { data: reminders },
-        { data: templates },
-        { data: settingsRows },
+        { data: customers, error: custErr },
+        { data: scooties, error: scErr },
+        { data: services, error: svErr },
+        { data: loans, error: lnErr },
+        { data: reminders, error: remErr },
+        { data: templates, error: tplErr },
+        { data: settingsRows, error: setErr },
       ] = await Promise.all([
         admin.from("customers").select("*"),
         admin.from("scooties").select("*"),
@@ -77,6 +97,11 @@ async function handleCron(request: NextRequest) {
         admin.from("templates").select("*"),
         admin.from("settings").select("*").limit(1),
       ]);
+
+      const readErr = custErr || scErr || svErr || lnErr || remErr || tplErr || setErr;
+      if (readErr) {
+        return NextResponse.json({ error: readErr.message }, { status: 500 });
+      }
 
       const settings: AppSettings = (settingsRows?.[0] as AppSettings) || {
         id: "default",
@@ -101,11 +126,15 @@ async function handleCron(request: NextRequest) {
 
       const { db: nextDb, result } = runDailyMaintenance(snapshot, today);
 
-      for (const id of result.voidedServiceIds) {
-        await admin.from("services").update({ status: "void", charge: 100 }).eq("id", id);
+      if (result.voidedServiceIds.length > 0) {
+        const { error } = await admin
+          .from("services")
+          .update({ status: "void", charge: 100 })
+          .in("id", result.voidedServiceIds);
+        if (error) throw new Error(error.message);
       }
       for (const loan of result.rolledLoans) {
-        await admin
+        const { error } = await admin
           .from("loans")
           .update({
             next_emi_date: loan.next_emi_date,
@@ -113,15 +142,29 @@ async function handleCron(request: NextRequest) {
             status: loan.status,
           })
           .eq("id", loan.id);
+        if (error) throw new Error(error.message);
       }
       if (result.addedActivity.length > 0) {
-        await admin.from("activity_log").insert(result.addedActivity);
+        const { error } = await admin
+          .from("activity_log")
+          .upsert(result.addedActivity, { onConflict: "id", ignoreDuplicates: true });
+        if (error) throw new Error(error.message);
       }
       if (result.removedReminderIds.length > 0) {
-        await admin.from("reminders").delete().in("id", result.removedReminderIds);
+        const { error } = await admin
+          .from("reminders")
+          .delete()
+          .in("id", result.removedReminderIds);
+        if (error) throw new Error(error.message);
       }
       if (result.addedReminders.length > 0) {
-        await admin.from("reminders").insert(result.addedReminders);
+        const { error } = await admin
+          .from("reminders")
+          .upsert(result.addedReminders, {
+            onConflict: "type,ref_id,due_date",
+            ignoreDuplicates: true,
+          });
+        if (error) throw new Error(error.message);
       }
 
       if (maintenanceOnly) {
@@ -139,9 +182,9 @@ async function handleCron(request: NextRequest) {
         });
       }
 
-      // Auto-send emails for today's pending reminders where customer has email
       let emailsSent = 0;
       let emailsSkippedNoAddress = 0;
+      let stoppedEarlyForBudget = false;
       const emailErrors: string[] = [];
 
       const customerMap = new Map(nextDb.customers.map((c) => [c.id, c]));
@@ -149,38 +192,49 @@ async function handleCron(request: NextRequest) {
         (r) => r.status === "pending" && r.due_date === today
       );
 
-      for (const rem of todaysPending) {
-        const customer = customerMap.get(rem.customer_id);
-        if (!customer?.email) {
-          emailsSkippedNoAddress += 1;
-          continue;
-        }
-        if (!gmailReady || emailsSent >= DAILY_EMAIL_CAP) {
-          continue;
-        }
+      const transporter = gmailReady ? createRideCareTransporter() : null;
+      try {
+        for (const rem of todaysPending) {
+          if (Date.now() - startedAt > CRON_SOFT_TIME_BUDGET_MS) {
+            stoppedEarlyForBudget = true;
+            break;
+          }
+          const customer = customerMap.get(rem.customer_id);
+          if (!customer?.email) {
+            emailsSkippedNoAddress += 1;
+            continue;
+          }
+          if (!gmailReady || emailsSent >= DAILY_EMAIL_CAP) {
+            continue;
+          }
 
-        try {
-          const meta = REMINDER_TYPE_META[rem.type as ReminderType];
-          const subject = `${settings.business_name} — ${meta?.label || "RideCare Reminder"}`;
-          await sendRideCareEmail({
-            to: customer.email,
-            subject,
-            messageText: rem.message_text,
-            businessName: settings.business_name,
-            replyTo: settings.sender_email || undefined,
-          });
-          await admin
-            .from("reminders")
-            .update({
-              status: "sent",
-              channel: "email",
-              sent_at: new Date().toISOString(),
-            })
-            .eq("id", rem.id);
-          emailsSent += 1;
-        } catch (e) {
-          emailErrors.push(`${customer.name}: ${e instanceof Error ? e.message : "send failed"}`);
+          try {
+            const meta = getReminderMeta(rem.type);
+            const subject = `${settings.business_name} — ${meta.label}`;
+            await sendRideCareEmail({
+              to: customer.email,
+              subject,
+              messageText: rem.message_text,
+              businessName: settings.business_name,
+              replyTo: settings.sender_email || undefined,
+              transporter,
+            });
+            const { error: updErr } = await admin
+              .from("reminders")
+              .update({
+                status: "sent",
+                channel: "email",
+                sent_at: new Date().toISOString(),
+              })
+              .eq("id", rem.id);
+            if (updErr) throw new Error(updErr.message);
+            emailsSent += 1;
+          } catch (e) {
+            emailErrors.push(`${customer.name}: ${e instanceof Error ? e.message : "send failed"}`);
+          }
         }
+      } finally {
+        transporter?.close();
       }
 
       return NextResponse.json({
@@ -193,6 +247,7 @@ async function handleCron(request: NextRequest) {
         gmailConfigured: gmailReady,
         emailsSent,
         emailsSkippedNoAddress,
+        stoppedEarlyForBudget,
         emailErrors,
       });
     } catch (err) {
@@ -236,39 +291,44 @@ async function handleCron(request: NextRequest) {
 
   const customerMap = new Map(updated.customers.map((c) => [c.id, c]));
   const sentIds = new Set<string>();
+  const transporter = gmailReady ? createRideCareTransporter() : null;
 
-  for (const rem of updated.reminders) {
-    if (rem.status !== "pending" || rem.due_date !== today) continue;
-    const customer = customerMap.get(rem.customer_id);
-    if (!customer?.email) {
-      emailsSkippedNoAddress += 1;
-      continue;
+  try {
+    for (const rem of updated.reminders) {
+      if (rem.status !== "pending" || rem.due_date !== today) continue;
+      if (Date.now() - startedAt > CRON_SOFT_TIME_BUDGET_MS) break;
+      const customer = customerMap.get(rem.customer_id);
+      if (!customer?.email) {
+        emailsSkippedNoAddress += 1;
+        continue;
+      }
+      if (!gmailReady || emailsSent >= DAILY_EMAIL_CAP) {
+        continue;
+      }
+      try {
+        const meta = getReminderMeta(rem.type);
+        await sendRideCareEmail({
+          to: customer.email,
+          subject: `${updated.settings.business_name} — ${meta.label}`,
+          messageText: rem.message_text,
+          businessName: updated.settings.business_name,
+          replyTo: updated.settings.sender_email || undefined,
+          transporter,
+        });
+        sentIds.add(rem.id);
+        emailsSent += 1;
+      } catch (e) {
+        emailErrors.push(`${customer.name}: ${e instanceof Error ? e.message : "send failed"}`);
+      }
     }
-    if (!gmailReady || emailsSent >= DAILY_EMAIL_CAP) {
-      continue;
-    }
-    try {
-      const meta = REMINDER_TYPE_META[rem.type];
-      await sendRideCareEmail({
-        to: customer.email,
-        subject: `${updated.settings.business_name} — ${meta?.label || "RideCare Reminder"}`,
-        messageText: rem.message_text,
-        businessName: updated.settings.business_name,
-        replyTo: updated.settings.sender_email || undefined,
-      });
-      sentIds.add(rem.id);
-      emailsSent += 1;
-    } catch (e) {
-      emailErrors.push(`${customer.name}: ${e instanceof Error ? e.message : "send failed"}`);
-    }
+  } finally {
+    transporter?.close();
   }
 
   if (sentIds.size > 0) {
     const nowIso = new Date().toISOString();
     updated.reminders = updated.reminders.map((r) =>
-      sentIds.has(r.id)
-        ? { ...r, status: "sent", channel: "email", sent_at: nowIso }
-        : r
+      sentIds.has(r.id) ? { ...r, status: "sent", channel: "email", sent_at: nowIso } : r
     );
   }
 
@@ -288,10 +348,12 @@ async function handleCron(request: NextRequest) {
   });
 }
 
+// GET is strictly reserved for Vercel Cron with Authorization: Bearer <CRON_SECRET>
 export async function GET(request: NextRequest) {
-  return handleCron(request);
+  return handleCron(request, false);
 }
 
+// POST allows the signed-in owner (e.g. app focus maintenance) or Bearer secret
 export async function POST(request: NextRequest) {
-  return handleCron(request);
+  return handleCron(request, true);
 }

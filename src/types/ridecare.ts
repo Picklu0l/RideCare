@@ -13,7 +13,9 @@ export type ReminderType =
   | "service_feedback"
   | "google_review_service"
   | "booking_link"
-  | "emi_reminder";
+  | "emi_reminder"
+  | "birthday_wish"
+  | "festival_wish";
 
 export interface Customer {
   id: string;
@@ -22,6 +24,7 @@ export interface Customer {
   email: string | null;
   address: string | null;
   notes: string;
+  dob?: string | null; // YYYY-MM-DD
   created_at: string;
 }
 
@@ -82,7 +85,10 @@ export type ActivityKind =
   | "service_due_km"
   | "loan_added"
   | "emi_paid"
-  | "loan_closed";
+  | "loan_closed"
+  | "service_undone"
+  | "loan_edited"
+  | "wish_scheduled";
 
 export interface ActivityEntry {
   id: string;
@@ -127,6 +133,9 @@ export interface AddDeliveryInput {
   name: string;
   phone: string;
   email?: string;
+  address?: string;
+  notes?: string;
+  dob?: string;
   model: string;
   delivery_date: string;
   hasLoan: boolean;
@@ -137,4 +146,5 @@ export interface NewLoanInput {
   company: string;
   emi_amount: number;
   tenure_months: number;
+  start_date?: string;
 }

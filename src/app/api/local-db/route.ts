@@ -1,13 +1,20 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { readLocalDb, resetLocalDb, writeLocalDb } from "@/lib/local-db";
 import type { RideCareDatabase } from "@/types/ridecare";
 
 export async function GET() {
+  if (isSupabaseConfigured()) {
+    return NextResponse.json({ error: "Not available in Supabase mode" }, { status: 404 });
+  }
   const db = readLocalDb();
   return NextResponse.json(db);
 }
 
 export async function PUT(request: NextRequest) {
+  if (isSupabaseConfigured()) {
+    return NextResponse.json({ error: "Not available in Supabase mode" }, { status: 404 });
+  }
   try {
     const nextDb = (await request.json()) as RideCareDatabase;
     if (!nextDb || !Array.isArray(nextDb.customers) || !nextDb.settings) {
@@ -24,6 +31,9 @@ export async function PUT(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  if (isSupabaseConfigured()) {
+    return NextResponse.json({ error: "Not available in Supabase mode" }, { status: 404 });
+  }
   try {
     const body = (await request.json()) as { action?: string };
     if (body.action === "reset") {

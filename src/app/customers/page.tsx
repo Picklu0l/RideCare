@@ -2,7 +2,7 @@
 
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
-import { ChevronRight, Landmark, Plus, Search, Users } from "lucide-react";
+import { ArrowUpDown, ChevronRight, Landmark, Plus, Search, Users } from "lucide-react";
 import { useRideCare } from "@/components/ridecare-provider";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -13,8 +13,10 @@ import { Avatar, EmptyState, PageHeader } from "@/components/ui/page";
 import { describeService, focusService } from "@/lib/service-ui";
 import { formatRupees, loanProgressLabel } from "@/lib/loan";
 import { cn, formatDisplayDate, formatShortDate } from "@/lib/utils";
+import type { Loan, Scooty, ServiceRecord } from "@/types/ridecare";
 
 type FilterType = "all" | "due" | "void" | "loan";
+type SortType = "delivery_desc" | "service_due" | "next_emi" | "name_asc";
 
 const FILTERS: Array<{ key: FilterType; label: string }> = [
   { key: "all", label: "All" },
@@ -30,16 +32,37 @@ export default function CustomersPage() {
 
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<FilterType>("all");
+  const [sortBy, setSortBy] = useState<SortType>("delivery_desc");
   const [pageState, setPageState] = useState({ key: "", count: CUSTOMERS_PER_PAGE });
 
   const rows = useMemo(() => {
+    const scootyByCustomer = new Map<string, Scooty>();
+    for (const s of db.scooties) {
+      if (!scootyByCustomer.has(s.customer_id)) scootyByCustomer.set(s.customer_id, s);
+    }
+
+    const servicesByScooty = new Map<string, ServiceRecord[]>();
+    for (const sv of db.services) {
+      const list = servicesByScooty.get(sv.scooty_id);
+      if (list) list.push(sv);
+      else servicesByScooty.set(sv.scooty_id, [sv]);
+    }
+
+    const loansByCustomer = new Map<string, Loan[]>();
+    for (const l of db.loans) {
+      const list = loansByCustomer.get(l.customer_id);
+      if (list) list.push(l);
+      else loansByCustomer.set(l.customer_id, [l]);
+    }
+
     return db.customers.map((customer) => {
-      const scooty = db.scooties.find((s) => s.customer_id === customer.id);
-      const services = scooty ? db.services.filter((sv) => sv.scooty_id === scooty.id) : [];
+      const scooty = scootyByCustomer.get(customer.id);
+      const services = scooty ? servicesByScooty.get(scooty.id) ?? [] : [];
       const focus = focusService(services);
       const descriptor = focus ? describeService(focus, today) : undefined;
-      const loan = db.loans
-        .filter((l) => l.customer_id === customer.id && l.status === "active")
+      const customerLoans = loansByCustomer.get(customer.id) ?? [];
+      const loan = customerLoans
+        .filter((l) => l.status === "active")
         .sort((a, b) => a.next_emi_date.localeCompare(b.next_emi_date))[0];
 
       const statuses = services.map((sv) => describeService(sv, today).state);
@@ -51,8 +74,7 @@ export default function CustomersPage() {
           s.effectiveStatus === "void" ||
           (s.effectiveStatus === "upcoming" && s.daysUntilDue <= 7)
       );
-      const loanSearchText = db.loans
-        .filter((l) => l.customer_id === customer.id)
+      const loanSearchText = customerLoans
         .flatMap((l) => [
           l.company,
           l.next_emi_date,
@@ -67,7 +89,7 @@ export default function CustomersPage() {
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return rows.filter((row) => {
+    const list = rows.filter((row) => {
       if (filter === "due" && !row.needsAttention) return false;
       if (filter === "void" && !row.hasVoid) return false;
       if (filter === "loan" && !row.loan) return false;
@@ -83,8 +105,26 @@ export default function CustomersPage() {
         .toLowerCase();
       return hay.includes(q);
     });
-  }, [rows, filter, query]);
-  const listKey = `${filter}|${query.trim().toLowerCase()}`;
+
+    return [...list].sort((a, b) => {
+      if (sortBy === "name_asc") return a.customer.name.localeCompare(b.customer.name);
+      if (sortBy === "service_due") {
+        const ad = a.focus?.due_date ?? "9999-12-31";
+        const bd = b.focus?.due_date ?? "9999-12-31";
+        return ad.localeCompare(bd);
+      }
+      if (sortBy === "next_emi") {
+        const ad = a.loan?.next_emi_date ?? "9999-12-31";
+        const bd = b.loan?.next_emi_date ?? "9999-12-31";
+        return ad.localeCompare(bd);
+      }
+      const ad = a.scooty?.delivery_date ?? "";
+      const bd = b.scooty?.delivery_date ?? "";
+      return bd.localeCompare(ad);
+    });
+  }, [rows, filter, query, sortBy]);
+
+  const listKey = `${filter}|${sortBy}|${query.trim().toLowerCase()}`;
   const visibleCount = pageState.key === listKey ? pageState.count : CUSTOMERS_PER_PAGE;
 
   if (loading) {
@@ -113,21 +153,39 @@ export default function CustomersPage() {
       />
 
       <div className="space-y-3.5">
-        <div className="relative">
-          <Search className="pointer-events-none absolute left-4 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-faint" />
-          <Input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Name, phone, scooty, company or EMI date"
-            className="h-12 rounded-2xl pl-11 shadow-soft"
-            aria-label="Search customers"
-          />
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+          <div className="relative flex-1">
+            <Search className="pointer-events-none absolute left-4 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-faint" />
+            <Input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Name, phone, scooty, company or EMI date"
+              className="h-12 rounded-2xl pl-11 shadow-soft"
+              aria-label="Search customers"
+            />
+          </div>
+          <label className="flex h-12 shrink-0 items-center gap-2 rounded-2xl border border-line-strong bg-surface px-3.5 text-[13px] font-semibold text-ink-2 shadow-soft">
+            <ArrowUpDown className="h-4 w-4 text-muted" />
+            <span className="sr-only">Sort customers</span>
+            <select
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as SortType)}
+              aria-label="Sort customers"
+              className="cursor-pointer bg-transparent pr-1 font-semibold text-ink outline-none"
+            >
+              <option value="delivery_desc">Newest delivery</option>
+              <option value="service_due">Service due</option>
+              <option value="next_emi">Next EMI</option>
+              <option value="name_asc">Name A–Z</option>
+            </select>
+          </label>
         </div>
         <div className="scroll-hide -mx-4 flex gap-2 overflow-x-auto px-4 sm:mx-0 sm:px-0">
           {FILTERS.map((f) => (
             <button
               key={f.key}
               type="button"
+              aria-pressed={filter === f.key}
               onClick={() => setFilter(f.key)}
               className={cn(
                 "h-9 shrink-0 cursor-pointer rounded-full px-4 pointer-coarse:h-11 text-[13px] font-bold transition-all",

@@ -8,8 +8,8 @@
   --line-strong: #d9cfbd;
   --ink: #191a33;
   --ink-2: #3b3c58;
-  --muted: #6e6c82;
-  --faint: #a19fb2;
+  --muted: #5c5a70;
+  --faint: #727086;
   --brand: #2e2f7a;
   --brand-hover: #25266a;
   --brand-soft: #eceaf8;
@@ -114,4 +114,21 @@ summary {
 }
 .scroll-hide::-webkit-scrollbar {
   display: none;
+}
+
+@media print {
+  @page {
+    size: A4;
+    margin: 12mm;
+  }
+
+  html,
+  body {
+    background: #ffffff !important;
+    color: #111111 !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
 }

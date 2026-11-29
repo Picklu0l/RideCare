@@ -1,5 +1,5 @@
 import type { AppSettings, MessageTemplate, ReminderType } from "@/types/ridecare";
-import { formatDisplayDate } from "@/lib/utils";
+import { formatDisplayDate, isPlaceholderLink } from "@/lib/utils";
 import { formatRupees } from "@/lib/loan";
 
 export const DEFAULT_TEMPLATES: Omit<MessageTemplate, "updated_at">[] = [
@@ -83,10 +83,26 @@ export const DEFAULT_TEMPLATES: Omit<MessageTemplate, "updated_at">[] = [
     text_bn:
       "{business_name} থেকে EMI রিমাইন্ডার: আপনার {model}-এর {company} লোনের {emi_amount} EMI ({tenure}টির মধ্যে {emi_no} নম্বর) {emi_date} তারিখে নির্ধারিত। লেট চার্জ এড়াতে অ্যাকাউন্টে ব্যালেন্স রাখুন।",
   },
+  {
+    type: "birthday_wish",
+    label: "Birthday Wish",
+    text_en:
+      "Happy Birthday {customer_name}! Wishing you joy, good health and many safe miles on your {model} from all of us at {business_name}.",
+    text_bn:
+      "শুভ জন্মদিন {customer_name}! {business_name}-এর পক্ষ থেকে আপনার সুস্বাস্থ্য, আনন্দ এবং আপনার {model}-এ নিরাপদ যাত্রার শুভেচ্ছা রইল।",
+  },
+  {
+    type: "festival_wish",
+    label: "Festival Wish",
+    text_en:
+      "Warm festive wishes to you and your family, {customer_name}! Ride safe and celebrate with joy — {business_name}.",
+    text_bn:
+      "নমস্কার {customer_name}, আপনাকে ও আপনার পরিবারকে জানাই উৎসবের আন্তরিক শুভেচ্ছা! নিরাপদে যাত্রা করুন — {business_name}।",
+  },
 ];
 
 export type ReminderTone = "indigo" | "amber" | "rose" | "emerald" | "sky" | "violet" | "slate";
-export type ReminderGroup = "delivery" | "service" | "emi" | "feedback";
+export type ReminderGroup = "delivery" | "service" | "emi" | "feedback" | "wishes";
 
 export const REMINDER_TYPE_META: Record<
   ReminderType,
@@ -102,7 +118,21 @@ export const REMINDER_TYPE_META: Record<
   google_review_service: { label: "Google review (service)", shortLabel: "Review", tone: "violet", group: "feedback" },
   booking_link: { label: "Booking link", shortLabel: "Booking link", tone: "indigo", group: "service" },
   emi_reminder: { label: "EMI reminder", shortLabel: "EMI", tone: "amber", group: "emi" },
+  birthday_wish: { label: "Birthday wish", shortLabel: "Birthday", tone: "violet", group: "wishes" },
+  festival_wish: { label: "Festival wish", shortLabel: "Festival", tone: "indigo", group: "wishes" },
 };
+
+export function getReminderMeta(type: string): {
+  label: string;
+  shortLabel: string;
+  tone: ReminderTone;
+  group: ReminderGroup;
+} {
+  if (type in REMINDER_TYPE_META) {
+    return REMINDER_TYPE_META[type as ReminderType];
+  }
+  return { label: type, shortLabel: type, tone: "slate", group: "delivery" };
+}
 
 export interface TemplateContext {
   customer_name: string;
@@ -123,6 +153,24 @@ function interpolate(template: string, vars: Record<string, string>): string {
   return template.replace(/\{(\w+)\}/g, (_, key: string) => vars[key] ?? "");
 }
 
+function cleanMissingLinkPhrases(text: string, hasReview: boolean, hasBooking: boolean): string {
+  let out = text;
+  if (!hasBooking) {
+    out = out
+      .replace(/\s*(?:Book your slot here|Book now|Book immediately|Book your visit|Book your next service slot online with [^:]+):\s*(?=\.|$|\n)/gi, " Visit or call our showroom to book.")
+      .replace(/\s*(?:এখানে বুক করুন|বুক করুন|দ্রুত বুক করুন|সার্ভিস বুক করুন|অনলাইনে বুক করুন):\s*(?=$|\n)/g, " শোরুমে যোগাযোগ করে বুক করুন।")
+      .replace(/:\s*$/g, ".");
+  }
+  if (!hasReview) {
+    out = out
+      .replace(/\s*on Google:\s*$/i, " on Google!")
+      .replace(/\s*গুগলে আপনার মতামত জানান:\s*$/g, " গুগলে আপনার মতামত জানান।")
+      .replace(/\s*গুগলে আমাদের সার্ভিস সম্পর্কে রেটিং দিন:\s*$/g, " গুগলে আমাদের সার্ভিস সম্পর্কে রেটিং দিন।")
+      .replace(/:\s*$/g, ".");
+  }
+  return out.replace(/\s{2,}/g, " ").trim();
+}
+
 export function renderBilingualMessage(
   templates: MessageTemplate[],
   type: ReminderType,
@@ -133,6 +181,9 @@ export function renderBilingualMessage(
     DEFAULT_TEMPLATES.find((t) => t.type === type);
 
   if (!found) return "";
+
+  const hasReview = !isPlaceholderLink(ctx.settings.google_review_link);
+  const hasBooking = !isPlaceholderLink(ctx.settings.booking_link);
 
   const vars: Record<string, string> = {
     customer_name: ctx.customer_name,
@@ -147,14 +198,14 @@ export function renderBilingualMessage(
     emi_no: String(ctx.emi_no ?? ""),
     tenure: String(ctx.tenure ?? ""),
     business_name: ctx.settings.business_name || "RideCare Motors",
-    google_review_link: ctx.settings.google_review_link || "https://g.page/review",
-    booking_link: ctx.settings.booking_link || "https://ridecare.example.com/book",
+    google_review_link: hasReview ? ctx.settings.google_review_link.trim() : "",
+    booking_link: hasBooking ? ctx.settings.booking_link.trim() : "",
   };
 
-  const en = interpolate(found.text_en, vars).trim();
-  const bn = interpolate(found.text_bn, vars).trim();
+  const en = cleanMissingLinkPhrases(interpolate(found.text_en, vars), hasReview, hasBooking);
+  const bn = cleanMissingLinkPhrases(interpolate(found.text_bn, vars), hasReview, hasBooking);
 
-  return `${en}\n\nবাংলা:\n${bn}`;
+  return bn ? `${en}\n\nবাংলা:\n${bn}` : en;
 }
 
 export function splitBilingualMessage(messageText: string): { en: string; bn: string } {
@@ -167,6 +218,14 @@ export function splitBilingualMessage(messageText: string): { en: string; bn: st
     };
   }
   return { en: messageText.trim(), bn: "" };
+}
+
+export function joinBilingualMessage(en: string, bn: string): string {
+  const cleanEn = en.trim();
+  const cleanBn = bn.trim();
+  if (!cleanBn) return cleanEn;
+  if (!cleanEn) return `বাংলা:\n${cleanBn}`;
+  return `${cleanEn}\n\nবাংলা:\n${cleanBn}`;
 }
 
 const BN_DIGITS = ["০", "১", "২", "৩", "৪", "৫", "৬", "৭", "৮", "৯"];

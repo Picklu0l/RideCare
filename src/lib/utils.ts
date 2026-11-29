@@ -89,10 +89,11 @@ export function formatShortDate(dateStr: string | null | undefined): string {
   return shortDateFormatter.format(parseISODate(dateStr));
 }
 
-function normalizeIndianPhone(phone: string): string {
+export function normalizeIndianPhone(phone: string): string {
   const digits = phone.replace(/\D/g, "");
   if (digits.length === 10) return `91${digits}`;
   if (digits.startsWith("0") && digits.length === 11) return `91${digits.slice(1)}`;
+  if (digits.startsWith("0091") && digits.length === 14) return digits.slice(2);
   return digits;
 }
 
@@ -117,7 +118,43 @@ export function generateUuid(): string {
   });
 }
 
+/**
+ * Generates a deterministic RFC-4122-shaped UUID from an arbitrary string key
+ * so concurrent maintenance or wish-scheduling runs deduplicate cleanly in Postgres.
+ */
+export function deterministicUuid(seed: string): string {
+  const hashes = [0x811c9dc5, 0x9e3779b9, 0x85ebca6b, 0xc2b2ae35];
+  for (let i = 0; i < seed.length; i += 1) {
+    const ch = seed.charCodeAt(i);
+    for (let h = 0; h < 4; h += 1) {
+      hashes[h] = Math.imul(hashes[h] ^ (ch + h * 31), 0x01000193) >>> 0;
+    }
+  }
+  const bytes = new Uint8Array(16);
+  for (let h = 0; h < 4; h += 1) {
+    const v = hashes[h];
+    bytes[h * 4] = (v >>> 24) & 0xff;
+    bytes[h * 4 + 1] = (v >>> 16) & 0xff;
+    bytes[h * 4 + 2] = (v >>> 8) & 0xff;
+    bytes[h * 4 + 3] = v & 0xff;
+  }
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
+}
+
 /** The calendar date (Asia/Kolkata) on which an ISO timestamp falls. */
 export function dateInIndia(iso: string, timeZone = "Asia/Kolkata"): string {
   return isoDateFormatter(timeZone).format(new Date(iso));
+}
+
+export function isPlaceholderLink(url: string | null | undefined): boolean {
+  const clean = (url || "").trim().toLowerCase();
+  if (!clean) return true;
+  return (
+    clean.includes("example.com") ||
+    clean === "https://g.page/r/ridecare-motors/review" ||
+    clean === "https://g.page/review"
+  );
 }

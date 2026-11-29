@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { CheckCircle2, Globe, Save, Smartphone } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Download, FileJson, FileSpreadsheet, Globe, Save, Smartphone } from "lucide-react";
 import { useRideCare } from "@/components/ridecare-provider";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -9,7 +9,15 @@ import { Button } from "@/components/ui/button";
 import { Input, Label, Textarea } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { PageHeader } from "@/components/ui/page";
-import { REMINDER_TYPE_META } from "@/lib/templates";
+import { getReminderMeta } from "@/lib/templates";
+import {
+  buildCustomersCsv,
+  buildFullJsonBackup,
+  buildLoansCsv,
+  buildRemindersCsv,
+  triggerDownload,
+} from "@/lib/export";
+import { isPlaceholderLink } from "@/lib/utils";
 import type { AppSettings, ReminderType } from "@/types/ridecare";
 
 type SettingsPatch = Partial<
@@ -64,6 +72,10 @@ function ShowroomSettingsForm({
   const [bookingLink, setBookingLink] = useState(settings.booking_link);
   const [saving, setSaving] = useState(false);
 
+  const reviewWarning =
+    !googleReviewLink.trim() || isPlaceholderLink(googleReviewLink);
+  const bookingWarning = isPlaceholderLink(bookingLink);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
@@ -92,13 +104,17 @@ function ShowroomSettingsForm({
           <Input id="set-owner" value={ownerName} onChange={(e) => setOwnerName(e.target.value)} />
         </div>
         <div>
-          <Label htmlFor="set-email">Sender / reply-to email</Label>
+          <Label htmlFor="set-email">Reply-to email</Label>
           <Input
             id="set-email"
             type="email"
             value={senderEmail}
             onChange={(e) => setSenderEmail(e.target.value)}
+            placeholder="showroom@example.com"
           />
+          <p className="mt-1 text-[11.5px] text-muted">
+            Emails send from the server&rsquo;s Gmail SMTP account with this address as Reply-To.
+          </p>
         </div>
         <div>
           <Label htmlFor="set-review">Google review link</Label>
@@ -107,16 +123,32 @@ function ShowroomSettingsForm({
             type="url"
             value={googleReviewLink}
             onChange={(e) => setGoogleReviewLink(e.target.value)}
+            placeholder="https://g.page/r/..."
           />
+          {reviewWarning && (
+            <p className="mt-1 flex items-center gap-1 text-[11.5px] font-semibold text-accent-ink">
+              <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+              {isPlaceholderLink(googleReviewLink)
+                ? "Replace this placeholder URL with your real Google review link."
+                : "Leave blank to omit the link, or paste your Google Business review link."}
+            </p>
+          )}
         </div>
-        <div>
-          <Label htmlFor="set-booking">Service booking link</Label>
+        <div className="sm:col-span-2">
+          <Label htmlFor="set-booking">Service booking link (optional)</Label>
           <Input
             id="set-booking"
             type="url"
             value={bookingLink}
             onChange={(e) => setBookingLink(e.target.value)}
+            placeholder="https://..."
           />
+          {bookingWarning && (
+            <p className="mt-1 flex items-center gap-1 text-[11.5px] font-semibold text-accent-ink">
+              <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+              Placeholder link detected — clear it or enter your real booking URL.
+            </p>
+          )}
         </div>
       </div>
       <div className="flex justify-end">
@@ -130,7 +162,7 @@ function ShowroomSettingsForm({
 }
 
 export default function SettingsPage() {
-  const { db, loading, updateSettings, updateTemplate } = useRideCare();
+  const { db, loading, today, notify, updateSettings, updateTemplate } = useRideCare();
 
   const [editingTemplate, setEditingTemplate] = useState<ReminderType | null>(null);
   const [tplEn, setTplEn] = useState("");
@@ -150,7 +182,7 @@ export default function SettingsPage() {
     <div className="space-y-6 sm:space-y-7">
       <PageHeader
         title="Settings"
-        subtitle="Showroom details, links used inside messages, and the English + বাংলা templates."
+        subtitle="Showroom details, data export, links used inside messages, and the English + বাংলা templates."
       />
 
       <Section
@@ -163,6 +195,98 @@ export default function SettingsPage() {
           settings={db.settings}
           onSave={updateSettings}
         />
+      </Section>
+
+      <Section
+        icon={<Download className="h-5 w-5" />}
+        title="Data export & backup"
+        description="Download spreadsheets for Excel / Google Sheets or a full JSON backup anytime."
+      >
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <Button
+            variant="outline"
+            className="h-auto flex-col items-start gap-1 rounded-2xl p-4 text-left"
+            onClick={() => {
+              triggerDownload(
+                `ridecare-customers-${today}.csv`,
+                buildCustomersCsv(db),
+                "text/csv;charset=utf-8"
+              );
+              notify({ title: "Customers CSV downloaded", variant: "success" });
+            }}
+          >
+            <span className="flex items-center gap-2 font-bold text-ink">
+              <FileSpreadsheet className="h-4 w-4 text-emerald-600" />
+              Customers CSV
+            </span>
+            <span className="text-xs font-normal text-muted">
+              {db.customers.length} customers, scooties & services
+            </span>
+          </Button>
+
+          <Button
+            variant="outline"
+            className="h-auto flex-col items-start gap-1 rounded-2xl p-4 text-left"
+            onClick={() => {
+              triggerDownload(
+                `ridecare-loans-${today}.csv`,
+                buildLoansCsv(db),
+                "text/csv;charset=utf-8"
+              );
+              notify({ title: "Loans CSV downloaded", variant: "success" });
+            }}
+          >
+            <span className="flex items-center gap-2 font-bold text-ink">
+              <FileSpreadsheet className="h-4 w-4 text-brand" />
+              Loans CSV
+            </span>
+            <span className="text-xs font-normal text-muted">
+              {db.loans.length} loan accounts & EMI schedules
+            </span>
+          </Button>
+
+          <Button
+            variant="outline"
+            className="h-auto flex-col items-start gap-1 rounded-2xl p-4 text-left"
+            onClick={() => {
+              triggerDownload(
+                `ridecare-reminders-${today}.csv`,
+                buildRemindersCsv(db),
+                "text/csv;charset=utf-8"
+              );
+              notify({ title: "Reminders CSV downloaded", variant: "success" });
+            }}
+          >
+            <span className="flex items-center gap-2 font-bold text-ink">
+              <FileSpreadsheet className="h-4 w-4 text-accent-ink" />
+              Reminders CSV
+            </span>
+            <span className="text-xs font-normal text-muted">
+              {db.reminders.length} scheduled & sent messages
+            </span>
+          </Button>
+
+          <Button
+            variant="outline"
+            className="h-auto flex-col items-start gap-1 rounded-2xl p-4 text-left"
+            onClick={() => {
+              triggerDownload(
+                `ridecare-backup-${today}.json`,
+                buildFullJsonBackup(db, today),
+                "application/json;charset=utf-8"
+              );
+              notify({ title: "Full JSON backup downloaded", variant: "success" });
+            }}
+          >
+            <span className="flex items-center gap-2 font-bold text-ink">
+              <FileJson className="h-4 w-4 text-violet-600" />
+              Full JSON backup
+            </span>
+            <span className="text-xs font-normal text-muted">
+              All tables, activity log & templates
+            </span>
+          </Button>
+        </div>
       </Section>
 
       <Section
@@ -200,12 +324,12 @@ export default function SettingsPage() {
         <div className="divide-y divide-line">
           {db.templates.map((tpl) => {
             const isEditing = editingTemplate === tpl.type;
-            const meta = REMINDER_TYPE_META[tpl.type];
+            const meta = getReminderMeta(tpl.type);
             return (
               <div key={tpl.type} className="space-y-3 py-5 first:pt-0 last:pb-0">
                 <div className="flex items-center justify-between gap-3">
                   <div className="flex min-w-0 flex-wrap items-center gap-2.5">
-                    <Badge variant={meta?.tone ?? "slate"}>{meta?.label ?? tpl.label}</Badge>
+                    <Badge variant={meta.tone}>{meta.label}</Badge>
                     <span className="truncate font-mono text-[11px] text-faint">{tpl.type}</span>
                   </div>
                   {!isEditing && (

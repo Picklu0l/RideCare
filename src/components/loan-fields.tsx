@@ -11,13 +11,15 @@ export interface LoanFormState {
   company: string;
   amount: string;
   tenure: string;
+  start_date?: string;
 }
 
-export function initialLoanForm(): LoanFormState {
+export function initialLoanForm(startDate?: string): LoanFormState {
   return {
     company: FINANCE_COMPANIES[0].name,
     amount: "",
     tenure: String(DEFAULT_TENURE_MONTHS),
+    start_date: startDate,
   };
 }
 
@@ -36,6 +38,7 @@ export function loanFormToInput(form: LoanFormState): NewLoanInput {
     company: form.company,
     emi_amount: Number(form.amount),
     tenure_months: Number(form.tenure),
+    ...(form.start_date ? { start_date: form.start_date } : {}),
   };
 }
 
@@ -49,10 +52,12 @@ export function LoanFields({
   idPrefix,
   value,
   onChange,
+  showStartDate,
 }: {
   idPrefix: string;
   value: LoanFormState;
   onChange: (next: LoanFormState) => void;
+  showStartDate?: boolean;
 }) {
   const set = <K extends keyof LoanFormState>(key: K, v: LoanFormState[K]) =>
     onChange({ ...value, [key]: v });
@@ -85,7 +90,7 @@ export function LoanFields({
                 )}
               >
                 {name}
-                <span className="ml-1.5 text-xs font-medium opacity-70">
+                <span className="ml-1.5 text-xs font-medium opacity-75">
                   EMI on the {day}
                   {ordinal(day)}
                 </span>
@@ -126,12 +131,24 @@ export function LoanFields({
         </div>
       </div>
 
+      {showStartDate && (
+        <div>
+          <Label htmlFor={`${idPrefix}-start`}>Loan start date</Label>
+          <Input
+            id={`${idPrefix}-start`}
+            type="date"
+            value={value.start_date || ""}
+            onChange={(e) => set("start_date", e.target.value)}
+          />
+        </div>
+      )}
+
       <p className="rounded-xl bg-surface-2 px-3.5 py-2.5 text-[12.5px] leading-relaxed text-muted">
         {amount > 0 ? `${formatRupees(amount)} a month` : "EMI"}
-        {emiDay ? `, due on the ${emiDay}${ordinal(emiDay)} of every month` : ""}. The loan starts on the
-        delivery date and the first EMI is the next {emiDay}
-        {emiDay ? ordinal(emiDay) : ""} after it. Each EMI date that passes counts one EMI as paid; at
-        the last EMI the loan closes and reminders stop.
+        {emiDay ? `, due on the ${emiDay}${ordinal(emiDay)} of every month` : ""}. The first EMI falls on
+        the next {emiDay}
+        {emiDay ? ordinal(emiDay) : ""} after the start date. One reminder is scheduled 3 days
+        before each EMI date; once the final EMI passes, the loan closes automatically.
       </p>
     </div>
   );

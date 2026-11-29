@@ -1,10 +1,41 @@
-import nodemailer from "nodemailer";
+import nodemailer, { type Transporter } from "nodemailer";
 import { splitBilingualMessage } from "@/lib/templates";
 
 export function isGmailConfigured(): boolean {
   const user = process.env.GMAIL_USER?.trim();
   const pass = process.env.GMAIL_APP_PASSWORD?.trim();
   return Boolean(user && pass && !pass.includes("xxxx"));
+}
+
+function getValidatedGmailCredentials(): { gmailUser: string; gmailPass: string } {
+  const gmailUser = process.env.GMAIL_USER!.trim();
+  const gmailPass = process.env.GMAIL_APP_PASSWORD!.trim().replace(/\s+/g, "");
+
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(gmailUser)) {
+    throw new Error("GMAIL_USER is not a valid email address. Set your Gmail address in .env.local.");
+  }
+
+  return { gmailUser, gmailPass };
+}
+
+export function createRideCareTransporter(): Transporter | null {
+  if (!isGmailConfigured()) return null;
+  const { gmailUser, gmailPass } = getValidatedGmailCredentials();
+  return nodemailer.createTransport({
+    host: "smtp.gmail.com",
+    port: 465,
+    secure: true,
+    pool: true,
+    maxConnections: 3,
+    maxMessages: 100,
+    connectionTimeout: 10_000,
+    greetingTimeout: 10_000,
+    socketTimeout: 15_000,
+    auth: {
+      user: gmailUser,
+      pass: gmailPass,
+    },
+  });
 }
 
 function escapeHtml(str: string): string {
@@ -21,8 +52,9 @@ export async function sendRideCareEmail(params: {
   messageText: string;
   businessName?: string;
   replyTo?: string;
+  transporter?: Transporter | null;
 }): Promise<{ delivered: boolean; simulated: boolean; messageId?: string }> {
-  const { to, subject, messageText, businessName = "RideCare Motors", replyTo } = params;
+  const { to, subject, messageText, businessName = "RideCare Motors", replyTo, transporter } = params;
 
   if (!isGmailConfigured()) {
     return {
@@ -32,22 +64,23 @@ export async function sendRideCareEmail(params: {
     };
   }
 
-  const gmailUser = process.env.GMAIL_USER!.trim();
-  const gmailPass = process.env.GMAIL_APP_PASSWORD!.trim().replace(/\s+/g, "");
+  const { gmailUser, gmailPass } = getValidatedGmailCredentials();
 
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(gmailUser)) {
-    throw new Error("GMAIL_USER is not a valid email address. Set your Gmail address in .env.local.");
-  }
-
-  const transporter = nodemailer.createTransport({
-    host: "smtp.gmail.com",
-    port: 465,
-    secure: true,
-    auth: {
-      user: gmailUser,
-      pass: gmailPass,
-    },
-  });
+  const ownTransporter = !transporter;
+  const activeTransporter =
+    transporter ??
+    nodemailer.createTransport({
+      host: "smtp.gmail.com",
+      port: 465,
+      secure: true,
+      connectionTimeout: 10_000,
+      greetingTimeout: 10_000,
+      socketTimeout: 15_000,
+      auth: {
+        user: gmailUser,
+        pass: gmailPass,
+      },
+    });
 
   const { en, bn } = splitBilingualMessage(messageText);
 
@@ -70,18 +103,24 @@ export async function sendRideCareEmail(params: {
     </div>
   `;
 
-  const info = await transporter.sendMail({
-    from: `"${businessName}" <${gmailUser}>`,
-    to,
-    replyTo: replyTo || gmailUser,
-    subject,
-    text: messageText,
-    html,
-  });
+  try {
+    const info = await activeTransporter.sendMail({
+      from: `"${businessName}" <${gmailUser}>`,
+      to,
+      replyTo: replyTo || gmailUser,
+      subject,
+      text: messageText,
+      html,
+    });
 
-  return {
-    delivered: true,
-    simulated: false,
-    messageId: info.messageId,
-  };
+    return {
+      delivered: true,
+      simulated: false,
+      messageId: info.messageId,
+    };
+  } finally {
+    if (ownTransporter) {
+      activeTransporter.close();
+    }
+  }
 }

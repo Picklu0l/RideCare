@@ -5,28 +5,41 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
   Check,
+  ChevronLeft,
+  ChevronRight,
   Layers,
   Mail,
   MessageCircle,
   MessageSquare,
   MessageSquareText,
   Pencil,
+  Play,
   RotateCcw,
   SkipForward,
+  Sparkles,
 } from "lucide-react";
 import { useRideCare } from "@/components/ridecare-provider";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/input";
+import { Input, Label, Textarea } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Avatar, EmptyState, PageHeader } from "@/components/ui/page";
 import {
-  REMINDER_TYPE_META,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
   buildCombinedMessage,
+  getReminderMeta,
+  joinBilingualMessage,
   splitBilingualMessage,
   type ReminderGroup,
 } from "@/lib/templates";
+import { FESTIVAL_PRESETS } from "@/lib/festivals";
 import {
   buildSmsUrl,
   buildWhatsAppUrl,
@@ -49,6 +62,7 @@ const GROUP_FILTERS: Array<{ key: GroupFilter; label: string }> = [
   { key: "service", label: "Services" },
   { key: "emi", label: "EMI" },
   { key: "feedback", label: "Feedback & reviews" },
+  { key: "wishes", label: "Wishes" },
 ];
 
 const ACTION_BASE =
@@ -106,8 +120,10 @@ interface RowProps {
   today: string;
   highlighted: boolean;
   editing: boolean;
-  draftText: string;
-  setDraftText: (v: string) => void;
+  draftEn: string;
+  draftBn: string;
+  setDraftEn: (v: string) => void;
+  setDraftBn: (v: string) => void;
   onEdit: () => void;
   onCancelEdit: () => void;
   onSaveEdit: () => void;
@@ -124,8 +140,10 @@ function ReminderRow({
   today,
   highlighted,
   editing,
-  draftText,
-  setDraftText,
+  draftEn,
+  draftBn,
+  setDraftEn,
+  setDraftBn,
   onEdit,
   onCancelEdit,
   onSaveEdit,
@@ -134,7 +152,7 @@ function ReminderRow({
   onOpen,
   onStatus,
 }: RowProps) {
-  const meta = REMINDER_TYPE_META[rem.type];
+  const meta = getReminderMeta(rem.type);
   const { en, bn } = splitBilingualMessage(rem.message_text);
   const settled = rem.status !== "pending";
   const openedToday =
@@ -186,13 +204,29 @@ function ReminderRow({
 
       <div className="mt-3">
         {editing ? (
-          <div className="space-y-3">
-            <Textarea
-              rows={9}
-              value={draftText}
-              onChange={(e) => setDraftText(e.target.value)}
-              className="text-base leading-relaxed sm:text-sm"
-            />
+          <div className="space-y-3 rounded-2xl bg-surface-2 p-4 ring-1 ring-inset ring-line">
+            <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+              <div>
+                <Label htmlFor={`edit-en-${rem.id}`}>English</Label>
+                <Textarea
+                  id={`edit-en-${rem.id}`}
+                  rows={4}
+                  value={draftEn}
+                  onChange={(e) => setDraftEn(e.target.value)}
+                  className="text-base leading-relaxed sm:text-sm"
+                />
+              </div>
+              <div>
+                <Label htmlFor={`edit-bn-${rem.id}`}>বাংলা</Label>
+                <Textarea
+                  id={`edit-bn-${rem.id}`}
+                  rows={4}
+                  value={draftBn}
+                  onChange={(e) => setDraftBn(e.target.value)}
+                  className="bn-text text-base leading-relaxed sm:text-sm"
+                />
+              </div>
+            </div>
             <div className="flex items-center justify-end gap-2">
               <Button size="sm" variant="ghost" onClick={onCancelEdit}>
                 Cancel
@@ -316,15 +350,36 @@ function MessagesContent() {
     markRemindersStatus,
     markRemindersOpened,
     sendReminderEmail,
+    sendCombinedReminderEmail,
+    scheduleFestivalWish,
   } = useRideCare();
 
   const [tabChoice, setTabChoice] = useState<MessageTab | null>(null);
   const [group, setGroup] = useState<GroupFilter>("all");
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [draftText, setDraftText] = useState("");
+  const [draftEn, setDraftEn] = useState("");
+  const [draftBn, setDraftBn] = useState("");
   const [sendingEmailId, setSendingEmailId] = useState<string | null>(null);
+  const [sendingCombinedKey, setSendingCombinedKey] = useState<string | null>(null);
   const [combinedOpen, setCombinedOpen] = useState<Set<string>>(new Set());
   const [dayLimit, setDayLimit] = useState(DAYS_PER_PAGE);
+
+  // Guided Morning Stepper state
+  const [stepperOpen, setStepperOpen] = useState(false);
+  const [stepperQueueIds, setStepperQueueIds] = useState<string[]>([]);
+  const [stepperIdx, setStepperIdx] = useState(0);
+  const [stepperSentCount, setStepperSentCount] = useState(0);
+  const [stepperEmailing, setStepperEmailing] = useState(false);
+
+  // Festival Wish Scheduler state
+  const [festivalOpen, setFestivalOpen] = useState(false);
+  const [festivalPresetKey, setFestivalPresetKey] = useState(FESTIVAL_PRESETS[0].id);
+  const [festivalName, setFestivalName] = useState(FESTIVAL_PRESETS[0].name);
+  const [festivalDate, setFestivalDate] = useState(today);
+  const [festivalAudience, setFestivalAudience] = useState<"all" | "active_loan" | "recent_90d">("all");
+  const [festivalEn, setFestivalEn] = useState(FESTIVAL_PRESETS[0].text_en);
+  const [festivalBn, setFestivalBn] = useState(FESTIVAL_PRESETS[0].text_bn);
+  const [schedulingFestival, setSchedulingFestival] = useState(false);
 
   const customerMap = useMemo(
     () => new Map(db.customers.map((c) => [c.id, c])),
@@ -334,6 +389,10 @@ function MessagesContent() {
   const scootyByCustomer = useMemo(
     () => new Map<string, Scooty>(db.scooties.map((s) => [s.customer_id, s])),
     [db.scooties]
+  );
+  const reminderById = useMemo(
+    () => new Map(db.reminders.map((r) => [r.id, r])),
+    [db.reminders]
   );
 
   const isOpenedToday = (r: Reminder) =>
@@ -357,7 +416,7 @@ function MessagesContent() {
     const upcoming: Reminder[] = [];
     const done: Reminder[] = [];
     for (const r of db.reminders) {
-      if (group !== "all" && REMINDER_TYPE_META[r.type].group !== group) continue;
+      if (group !== "all" && getReminderMeta(r.type).group !== group) continue;
       const openedToday =
         r.status === "pending" && !!r.opened_at && dateInIndia(r.opened_at) === today;
       if (r.status !== "pending") done.push(r);
@@ -383,6 +442,18 @@ function MessagesContent() {
     }
     return { send, opened, upcoming, sent, all: db.reminders.length };
   }, [db.reminders, today]);
+
+  const dueQueue = useMemo(
+    () =>
+      [...buckets.send, ...buckets.opened].sort(
+        (a, b) =>
+          b.due_date.localeCompare(a.due_date) ||
+          (customerMap.get(a.customer_id)?.name ?? "").localeCompare(
+            customerMap.get(b.customer_id)?.name ?? ""
+          )
+      ),
+    [buckets.opened, buckets.send, customerMap]
+  );
 
   const visible = useMemo(() => {
     let list: Reminder[];
@@ -434,19 +505,94 @@ function MessagesContent() {
       return next;
     });
 
+  const startStepper = () => {
+    const ids = dueQueue.map((r) => r.id);
+    setStepperQueueIds(ids);
+    setStepperIdx(0);
+    setStepperSentCount(0);
+    setStepperOpen(true);
+  };
+
+  const activeStepperRem =
+    stepperIdx < stepperQueueIds.length ? reminderById.get(stepperQueueIds[stepperIdx]) : undefined;
+  const activeStepperCustomer = activeStepperRem
+    ? customerMap.get(activeStepperRem.customer_id)
+    : undefined;
+  const activeStepperScooty = activeStepperCustomer
+    ? scootyByCustomer.get(activeStepperCustomer.id)
+    : undefined;
+
+  const advanceStepper = () => {
+    setStepperIdx((i) => Math.min(i + 1, stepperQueueIds.length));
+  };
+
+  const handleSelectFestivalPreset = (id: string) => {
+    setFestivalPresetKey(id);
+    const preset = FESTIVAL_PRESETS.find((p) => p.id === id);
+    if (!preset) return;
+    setFestivalName(preset.id === "custom" ? "" : preset.name);
+    setFestivalEn(preset.text_en);
+    setFestivalBn(preset.text_bn);
+  };
+
+  const handleScheduleFestival = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!festivalName.trim() || !festivalDate || !festivalEn.trim()) return;
+    setSchedulingFestival(true);
+    try {
+      await scheduleFestivalWish({
+        festivalName: festivalName.trim(),
+        dueDate: festivalDate,
+        textEn: festivalEn,
+        textBn: festivalBn,
+        audience: festivalAudience,
+      });
+      setFestivalOpen(false);
+    } finally {
+      setSchedulingFestival(false);
+    }
+  };
+
   return (
     <div className="space-y-6 sm:space-y-7">
       <PageHeader
         title="Messages"
         subtitle="Every reminder on its own date, grouped by customer, in English and বাংলা. Tapping WhatsApp or SMS marks it opened today."
+        actions={
+          <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setFestivalDate(today);
+                setFestivalOpen(true);
+              }}
+            >
+              <Sparkles className="h-4 w-4 text-accent-ink" />
+              Festival wish
+            </Button>
+            {dueQueue.length > 0 && (
+              <Button size="sm" variant="accent" onClick={startStepper}>
+                <Play className="h-3.5 w-3.5" />
+                Guided send ({dueQueue.length})
+              </Button>
+            )}
+          </div>
+        }
       />
 
       <div className="space-y-3.5">
-        <div className="scroll-hide -mx-4 flex gap-2 overflow-x-auto px-4 sm:mx-0 sm:px-0">
+        <div
+          role="tablist"
+          aria-label="Message status"
+          className="scroll-hide -mx-4 flex gap-2 overflow-x-auto px-4 sm:mx-0 sm:px-0"
+        >
           {tabs.map((item) => (
             <button
               key={item.key}
               type="button"
+              role="tab"
+              aria-selected={tab === item.key}
               onClick={() => {
                 setTabChoice(item.key);
                 setDayLimit(DAYS_PER_PAGE);
@@ -476,6 +622,7 @@ function MessagesContent() {
             <button
               key={f.key}
               type="button"
+              aria-pressed={group === f.key}
               onClick={() => {
                 setGroup(f.key);
                 setDayLimit(DAYS_PER_PAGE);
@@ -565,11 +712,11 @@ function MessagesContent() {
                                 {customer?.name || "Customer"}
                               </span>
                               <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-muted">
-                              {scooty && (
-                                <span className="font-semibold text-ink-2">
-                                  {scooty.model}
-                                </span>
-                              )}
+                                {scooty && (
+                                  <span className="font-semibold text-ink-2">
+                                    {scooty.model}
+                                  </span>
+                                )}
                                 <span>{customer?.phone || "No phone"}</span>
                               </div>
                             </div>
@@ -639,6 +786,23 @@ function MessagesContent() {
                               )}
                               <Button
                                 size="sm"
+                                variant="outline"
+                                className="h-10 pointer-coarse:h-11"
+                                disabled={!customer.email || sendingCombinedKey === clusterKey}
+                                onClick={async () => {
+                                  setSendingCombinedKey(clusterKey);
+                                  try {
+                                    await sendCombinedReminderEmail(pendingIds, combinedText);
+                                  } finally {
+                                    setSendingCombinedKey(null);
+                                  }
+                                }}
+                              >
+                                <Mail className="h-4 w-4 text-brand" />
+                                {sendingCombinedKey === clusterKey ? "Sending…" : "Email combined"}
+                              </Button>
+                              <Button
+                                size="sm"
                                 variant="secondary"
                                 className="h-10 pointer-coarse:h-11"
                                 onClick={() => markRemindersStatus(pendingIds, "sent", null)}
@@ -653,7 +817,7 @@ function MessagesContent() {
                         <div className="divide-y divide-line">
                           {cluster.items.map((rem) => {
                             const loan =
-                              REMINDER_TYPE_META[rem.type].group === "emi" && rem.ref_id
+                              getReminderMeta(rem.type).group === "emi" && rem.ref_id
                                 ? loanById.get(rem.ref_id)
                                 : undefined;
                             return (
@@ -665,15 +829,22 @@ function MessagesContent() {
                                 today={today}
                                 highlighted={highlightId === rem.id}
                                 editing={editingId === rem.id}
-                                draftText={draftText}
-                                setDraftText={setDraftText}
+                                draftEn={draftEn}
+                                draftBn={draftBn}
+                                setDraftEn={setDraftEn}
+                                setDraftBn={setDraftBn}
                                 onEdit={() => {
+                                  const parts = splitBilingualMessage(rem.message_text);
                                   setEditingId(rem.id);
-                                  setDraftText(rem.message_text);
+                                  setDraftEn(parts.en);
+                                  setDraftBn(parts.bn);
                                 }}
                                 onCancelEdit={() => setEditingId(null)}
                                 onSaveEdit={async () => {
-                                  await updateReminderText(rem.id, draftText);
+                                  await updateReminderText(
+                                    rem.id,
+                                    joinBilingualMessage(draftEn, draftBn)
+                                  );
                                   setEditingId(null);
                                 }}
                                 emailing={sendingEmailId === rem.id}
@@ -714,6 +885,287 @@ function MessagesContent() {
           )}
         </div>
       )}
+
+      {/* Guided Morning WhatsApp Stepper */}
+      <Dialog open={stepperOpen} onOpenChange={setStepperOpen}>
+        <DialogContent className="max-w-xl">
+          <DialogHeader>
+            <DialogTitle>
+              {activeStepperRem
+                ? `Guided send · ${stepperIdx + 1} of ${stepperQueueIds.length}`
+                : "Morning queue complete"}
+            </DialogTitle>
+            <DialogDescription>
+              {activeStepperRem
+                ? "Tap WhatsApp to send, confirm when done, and move straight to the next customer."
+                : `Finished stepping through ${stepperQueueIds.length} reminders (${stepperSentCount} marked sent).`}
+            </DialogDescription>
+          </DialogHeader>
+
+          {activeStepperRem && activeStepperCustomer ? (
+            (() => {
+              const meta = getReminderMeta(activeStepperRem.type);
+              const { en, bn } = splitBilingualMessage(activeStepperRem.message_text);
+              const pct = Math.round(((stepperIdx + 1) / Math.max(1, stepperQueueIds.length)) * 100);
+              return (
+                <div className="space-y-4">
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-2">
+                    <div
+                      className="h-full rounded-full bg-brand transition-all"
+                      style={{ width: `${pct}%` }}
+                    />
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-surface-2 px-4 py-3 ring-1 ring-inset ring-line">
+                    <div className="flex items-center gap-3">
+                      <Avatar name={activeStepperCustomer.name} />
+                      <div>
+                        <div className="font-bold text-ink">{activeStepperCustomer.name}</div>
+                        <div className="text-xs text-muted">
+                          {activeStepperCustomer.phone}
+                          {activeStepperScooty ? ` · ${activeStepperScooty.model}` : ""}
+                        </div>
+                      </div>
+                    </div>
+                    <Badge variant={meta.tone}>{meta.label}</Badge>
+                  </div>
+
+                  <div className="max-h-60 space-y-3 overflow-y-auto rounded-2xl bg-surface-2 p-4 ring-1 ring-inset ring-line">
+                    <div>
+                      <div className="mb-1 text-[10px] font-bold uppercase tracking-[0.14em] text-faint">
+                        English
+                      </div>
+                      <p className="whitespace-pre-line text-[13px] leading-relaxed text-ink">
+                        {en}
+                      </p>
+                    </div>
+                    {bn && (
+                      <div className="border-t border-line pt-3">
+                        <div className="mb-1 text-[10px] font-bold uppercase tracking-[0.14em] text-faint">
+                          বাংলা
+                        </div>
+                        <p className="bn-text whitespace-pre-line text-[13px] text-ink">{bn}</p>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <a
+                      href={buildWhatsAppUrl(activeStepperCustomer.phone, activeStepperRem.message_text)}
+                      target="_blank"
+                      rel="noreferrer"
+                      onClick={() => markRemindersOpened([activeStepperRem.id], "whatsapp")}
+                      className={WHATSAPP_CLASS}
+                    >
+                      <MessageCircle className="h-4 w-4" />
+                      Open WhatsApp
+                    </a>
+                    <a
+                      href={buildSmsUrl(activeStepperCustomer.phone, activeStepperRem.message_text)}
+                      onClick={() => markRemindersOpened([activeStepperRem.id], "sms")}
+                      className={SMS_CLASS}
+                    >
+                      <MessageSquare className="h-4 w-4 text-muted" />
+                      SMS
+                    </a>
+                    {activeStepperCustomer.email && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-10"
+                        disabled={stepperEmailing}
+                        onClick={async () => {
+                          setStepperEmailing(true);
+                          try {
+                            await sendReminderEmail(activeStepperRem.id);
+                            setStepperSentCount((c) => c + 1);
+                            advanceStepper();
+                          } finally {
+                            setStepperEmailing(false);
+                          }
+                        }}
+                      >
+                        <Mail className="h-4 w-4 text-brand" />
+                        {stepperEmailing ? "Sending…" : "Send email & next"}
+                      </Button>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
+                    <div className="flex items-center gap-1">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        disabled={stepperIdx === 0}
+                        onClick={() => setStepperIdx((i) => Math.max(0, i - 1))}
+                      >
+                        <ChevronLeft className="h-4 w-4" />
+                        Prev
+                      </Button>
+                      <Button type="button" size="sm" variant="ghost" onClick={advanceStepper}>
+                        Next
+                        <ChevronRight className="h-4 w-4" />
+                      </Button>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        onClick={async () => {
+                          await markRemindersStatus([activeStepperRem.id], "skipped", null);
+                          advanceStepper();
+                        }}
+                      >
+                        <SkipForward className="h-4 w-4" />
+                        Skip
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={async () => {
+                          await markRemindersStatus(
+                            [activeStepperRem.id],
+                            "sent",
+                            activeStepperRem.opened_channel === "sms" ? "sms" : "whatsapp"
+                          );
+                          setStepperSentCount((c) => c + 1);
+                          advanceStepper();
+                        }}
+                      >
+                        <Check className="h-4 w-4" />
+                        Mark sent & next
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })()
+          ) : (
+            <div className="space-y-4 py-4 text-center">
+              <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-emerald-50 text-emerald-600">
+                <Check className="h-6 w-6" />
+              </div>
+              <p className="text-sm text-muted">
+                All items in this batch have been reviewed. You can reopen any skipped item from
+                the Done tab anytime.
+              </p>
+              <Button onClick={() => setStepperOpen(false)}>Close</Button>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      {/* Festival Wish Scheduler Dialog */}
+      <Dialog open={festivalOpen} onOpenChange={setFestivalOpen}>
+        <DialogContent className="max-w-xl">
+          <DialogHeader>
+            <DialogTitle>Schedule festival wish</DialogTitle>
+            <DialogDescription>
+              Queue bilingual English + বাংলা festival greetings in Messages for your customers.
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleScheduleFestival} className="space-y-4">
+            <div>
+              <Label>Preset</Label>
+              <div className="mt-1.5 flex flex-wrap gap-1.5">
+                {FESTIVAL_PRESETS.map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => handleSelectFestivalPreset(p.id)}
+                    className={cn(
+                      "cursor-pointer rounded-full px-3 py-1.5 text-xs font-semibold transition-colors",
+                      festivalPresetKey === p.id
+                        ? "bg-brand text-white"
+                        : "bg-surface-2 text-ink-2 ring-1 ring-inset ring-line-strong hover:bg-surface"
+                    )}
+                  >
+                    {p.name}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div>
+                <Label htmlFor="fest-name">Festival name</Label>
+                <Input
+                  id="fest-name"
+                  value={festivalName}
+                  onChange={(e) => setFestivalName(e.target.value)}
+                  placeholder="e.g. Poila Boishakh"
+                  required
+                />
+              </div>
+              <div>
+                <Label htmlFor="fest-date">Send date</Label>
+                <Input
+                  id="fest-date"
+                  type="date"
+                  value={festivalDate}
+                  onChange={(e) => setFestivalDate(e.target.value)}
+                  required
+                />
+              </div>
+            </div>
+
+            <div>
+              <Label htmlFor="fest-aud">Audience</Label>
+              <select
+                id="fest-aud"
+                value={festivalAudience}
+                onChange={(e) =>
+                  setFestivalAudience(e.target.value as "all" | "active_loan" | "recent_90d")
+                }
+                className="mt-1 h-11 w-full rounded-xl border border-line-strong bg-surface px-3 text-sm font-medium text-ink"
+              >
+                <option value="all">All customers ({db.customers.length})</option>
+                <option value="active_loan">Customers with active loans</option>
+                <option value="recent_90d">Recent deliveries (last 3 months)</option>
+              </select>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <Label htmlFor="fest-en">English</Label>
+                <Textarea
+                  id="fest-en"
+                  rows={4}
+                  value={festivalEn}
+                  onChange={(e) => setFestivalEn(e.target.value)}
+                  required
+                />
+              </div>
+              <div>
+                <Label htmlFor="fest-bn">বাংলা</Label>
+                <Textarea
+                  id="fest-bn"
+                  rows={4}
+                  value={festivalBn}
+                  onChange={(e) => setFestivalBn(e.target.value)}
+                  className="bn-text"
+                />
+              </div>
+            </div>
+            <p className="text-[11.5px] text-muted">
+              Tokens: <code className="font-mono">{"{customer_name}"}</code> and{" "}
+              <code className="font-mono">{"{business_name}"}</code>
+            </p>
+
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="ghost" onClick={() => setFestivalOpen(false)}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={schedulingFestival}>
+                <Sparkles className="h-4 w-4" />
+                {schedulingFestival ? "Scheduling…" : "Schedule wishes"}
+              </Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

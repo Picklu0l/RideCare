@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import {
@@ -8,21 +8,25 @@ import {
   ArrowRight,
   BadgeCheck,
   Bike,
+  Cake,
   Check,
   CircleDashed,
   CircleSlash,
   Gauge,
   Landmark,
-  PackageCheck,
-  Wrench,
   Mail,
   MapPin,
   MessageCircle,
   MessageSquareText,
+  PackageCheck,
   PencilLine,
   Phone,
   Plus,
+  Printer,
+  RotateCcw,
+  Sparkles,
   Trash2,
+  Wrench,
 } from "lucide-react";
 import { useRideCare } from "@/components/ridecare-provider";
 import { Card } from "@/components/ui/card";
@@ -40,9 +44,15 @@ import {
 } from "@/components/ui/dialog";
 import { computeServiceState } from "@/lib/schedule";
 import { describeService } from "@/lib/service-ui";
-import { REMINDER_TYPE_META, splitBilingualMessage } from "@/lib/templates";
-import { LoanFields, initialLoanForm, loanFormToInput, validateLoanForm } from "@/components/loan-fields";
+import { getReminderMeta, splitBilingualMessage } from "@/lib/templates";
+import {
+  LoanFields,
+  initialLoanForm,
+  loanFormToInput,
+  validateLoanForm,
+} from "@/components/loan-fields";
 import { LoanProgress } from "@/components/loan-progress";
+import { FINANCE_COMPANIES } from "@/lib/config";
 import { formatRupees } from "@/lib/loan";
 import { buildTimeline, type TimelineItem } from "@/lib/activity";
 import {
@@ -62,11 +72,14 @@ const ACTIVITY_LOOK: Record<
   service_done: { icon: Wrench, tone: "bg-emerald-50 text-emerald-700" },
   service_paid: { icon: Wrench, tone: "bg-amber-50 text-amber-700" },
   service_void: { icon: CircleSlash, tone: "bg-rose-50 text-rose-700" },
+  service_undone: { icon: RotateCcw, tone: "bg-slate-100 text-slate-700" },
   service_due_km: { icon: Gauge, tone: "bg-amber-50 text-amber-700" },
   odometer: { icon: Gauge, tone: "bg-sky-50 text-sky-700" },
   loan_added: { icon: Landmark, tone: "bg-brand-soft text-brand" },
+  loan_edited: { icon: PencilLine, tone: "bg-brand-soft text-brand" },
   emi_paid: { icon: BadgeCheck, tone: "bg-brand-soft text-brand" },
   loan_closed: { icon: BadgeCheck, tone: "bg-emerald-50 text-emerald-700" },
+  wish_scheduled: { icon: Sparkles, tone: "bg-amber-50 text-amber-700" },
   message: { icon: MessageSquareText, tone: "bg-violet-50 text-violet-700" },
 };
 
@@ -106,15 +119,25 @@ export default function CustomerDetailPage() {
     db,
     loading,
     today,
+    loadCustomerActivity,
     updateCustomer,
+    updateScooty,
     deleteCustomer,
     updateScootyKm,
     completeService,
+    undoService,
     addLoan,
+    updateLoan,
     advanceLoanEmi,
     closeLoan,
     notify,
   } = useRideCare();
+
+  useEffect(() => {
+    if (params.id) {
+      void loadCustomerActivity(params.id);
+    }
+  }, [loadCustomerActivity, params.id]);
 
   const customer = useMemo(
     () => db.customers.find((c) => c.id === params.id),
@@ -148,6 +171,7 @@ export default function CustomerDetailPage() {
       .sort((a, b) => b.due_date.localeCompare(a.due_date));
     return [...ahead, ...behind];
   }, [db.reminders, params.id, today]);
+
   const [showAllHistory, setShowAllHistory] = useState(false);
   const [showAllActivity, setShowAllActivity] = useState(false);
   const timeline = useMemo(() => buildTimeline(db, params.id), [db, params.id]);
@@ -156,19 +180,40 @@ export default function CustomerDetailPage() {
     [services]
   );
 
+  // Edit Customer Profile
   const [editOpen, setEditOpen] = useState(false);
   const [editName, setEditName] = useState("");
   const [editPhone, setEditPhone] = useState("");
   const [editEmail, setEditEmail] = useState("");
+  const [editDob, setEditDob] = useState("");
   const [editAddress, setEditAddress] = useState("");
   const [editNotes, setEditNotes] = useState("");
 
+  // Edit Scooty
+  const [editScootyOpen, setEditScootyOpen] = useState(false);
+  const [editModel, setEditModel] = useState("");
+  const [editDeliveryDate, setEditDeliveryDate] = useState("");
+
+  // Service completion
   const [serviceModal, setServiceModal] = useState<ServiceRecord | null>(null);
   const [doneDate, setDoneDate] = useState(today);
   const [kmAtService, setKmAtService] = useState("");
 
+  // Add Loan
   const [loanModalOpen, setLoanModalOpen] = useState(false);
   const [loanForm, setLoanForm] = useState(() => initialLoanForm());
+
+  // Edit Loan
+  const [editLoanOpen, setEditLoanOpen] = useState(false);
+  const [editLoanCompany, setEditLoanCompany] = useState("");
+  const [editLoanAmount, setEditLoanAmount] = useState("");
+  const [editLoanTenure, setEditLoanTenure] = useState("");
+  const [editLoanPaid, setEditLoanPaid] = useState("");
+  const [editLoanNextDate, setEditLoanNextDate] = useState("");
+
+  // Delete confirmation modal
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   const [kmInput, setKmInput] = useState("");
 
@@ -205,6 +250,7 @@ export default function CustomerDetailPage() {
     setEditName(customer.name);
     setEditPhone(customer.phone);
     setEditEmail(customer.email || "");
+    setEditDob(customer.dob || "");
     setEditAddress(customer.address || "");
     setEditNotes(customer.notes || "");
     setEditOpen(true);
@@ -216,16 +262,39 @@ export default function CustomerDetailPage() {
       name: editName.trim(),
       phone: editPhone.trim(),
       email: editEmail.trim() || null,
+      dob: editDob.trim() || null,
       address: editAddress.trim() || null,
       notes: editNotes.trim(),
     });
     setEditOpen(false);
   };
 
-  const handleDeleteCustomer = async () => {
-    if (!window.confirm(`Delete ${customer.name}, their scooty and all services?`)) return;
-    await deleteCustomer(customer.id);
-    router.push("/customers");
+  const openEditScooty = () => {
+    if (!scooty) return;
+    setEditModel(scooty.model);
+    setEditDeliveryDate(scooty.delivery_date);
+    setEditScootyOpen(true);
+  };
+
+  const handleSaveScooty = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!scooty || !editModel.trim() || !editDeliveryDate) return;
+    await updateScooty(scooty.id, {
+      model: editModel.trim(),
+      delivery_date: editDeliveryDate,
+    });
+    setEditScootyOpen(false);
+  };
+
+  const handleConfirmDeleteCustomer = async () => {
+    setDeleting(true);
+    try {
+      await deleteCustomer(customer.id);
+      setDeleteConfirmOpen(false);
+      router.push("/customers");
+    } finally {
+      setDeleting(false);
+    }
   };
 
   const openServiceCompletion = (svc: ServiceRecord) => {
@@ -237,7 +306,7 @@ export default function CustomerDetailPage() {
   const handleCompleteService = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!serviceModal) return;
-    const computed = computeServiceState(serviceModal, doneDate);
+    const computed = computeServiceState(serviceModal, doneDate, { ignoreVoidStatus: true });
     await completeService(serviceModal.id, {
       doneDate,
       kmAtService: Number(kmAtService) || serviceModal.km_target,
@@ -260,11 +329,50 @@ export default function CustomerDetailPage() {
       scooty_id: scooty.id,
     });
     setLoanModalOpen(false);
-    setLoanForm(initialLoanForm());
+    setLoanForm(initialLoanForm(scooty.delivery_date));
+  };
+
+  const openEditLoan = () => {
+    if (!loan) return;
+    setEditLoanCompany(loan.company);
+    setEditLoanAmount(String(loan.emi_amount));
+    setEditLoanTenure(String(loan.tenure_months));
+    setEditLoanPaid(String(loan.emis_paid));
+    setEditLoanNextDate(loan.next_emi_date);
+    setEditLoanOpen(true);
+  };
+
+  const handleSaveLoanEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!loan) return;
+    const emiAmount = Number(editLoanAmount);
+    const tenureMonths = Number(editLoanTenure);
+    const emisPaid = Number(editLoanPaid);
+    if (!Number.isFinite(emiAmount) || emiAmount <= 0) {
+      notify({ title: "Enter a valid EMI amount", variant: "error" });
+      return;
+    }
+    if (!Number.isInteger(tenureMonths) || tenureMonths < 1 || tenureMonths > 120) {
+      notify({ title: "Tenure must be 1 to 120 months", variant: "error" });
+      return;
+    }
+    if (!Number.isInteger(emisPaid) || emisPaid < 0 || emisPaid > tenureMonths) {
+      notify({ title: "EMIs paid must be between 0 and tenure", variant: "error" });
+      return;
+    }
+    await updateLoan(loan.id, {
+      company: editLoanCompany,
+      emi_amount: Math.round(emiAmount),
+      tenure_months: tenureMonths,
+      emis_paid: emisPaid,
+      next_emi_date: editLoanNextDate,
+    });
+    setEditLoanOpen(false);
   };
 
   const modalWillCharge =
-    serviceModal && computeServiceState(serviceModal, doneDate).effectiveStatus === "void";
+    serviceModal &&
+    computeServiceState(serviceModal, doneDate, { ignoreVoidStatus: true }).effectiveStatus === "void";
 
   return (
     <div className="space-y-6 sm:space-y-8">
@@ -281,14 +389,22 @@ export default function CustomerDetailPage() {
               {customer.name}
             </h1>
             <p className="text-[13px] text-muted">
-              Customer since {formatDisplayDate(customer.created_at)}
+              Customer since {formatDisplayDate(dateInIndia(customer.created_at))}
             </p>
           </div>
         </div>
-        <Button variant="outline" onClick={openEditProfile} className="self-start sm:self-auto">
-          <PencilLine className="h-4 w-4" />
-          Edit details
-        </Button>
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+          <Button asChild variant="outline">
+            <Link href={`/customers/${customer.id}/receipt`}>
+              <Printer className="h-4 w-4" />
+              Print receipt
+            </Link>
+          </Button>
+          <Button variant="outline" onClick={openEditProfile}>
+            <PencilLine className="h-4 w-4" />
+            Edit details
+          </Button>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-5 xl:gap-6">
@@ -308,23 +424,31 @@ export default function CustomerDetailPage() {
                       </div>
                     </div>
                   </div>
+                  <button
+                    type="button"
+                    onClick={openEditScooty}
+                    aria-label="Edit scooty"
+                    className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-xl bg-white/10 text-white/80 transition-colors hover:bg-white/20 hover:text-white"
+                  >
+                    <PencilLine className="h-4 w-4" />
+                  </button>
                 </div>
                 <div className="relative mt-5 grid grid-cols-2 gap-3">
                   <div className="rounded-2xl bg-white/[0.07] px-4 py-3 ring-1 ring-inset ring-white/10">
-                    <div className="text-[10.5px] font-bold uppercase tracking-[0.12em] text-[#9d9cbb]">
+                    <div className="text-[10.5px] font-bold uppercase tracking-[0.12em] text-[#b2b1cc]">
                       Delivered
                     </div>
                     <div className="mt-1 text-sm font-bold">{formatDisplayDate(scooty.delivery_date)}</div>
                   </div>
                   <div className="rounded-2xl bg-white/[0.07] px-4 py-3 ring-1 ring-inset ring-white/10">
-                    <div className="text-[10.5px] font-bold uppercase tracking-[0.12em] text-[#9d9cbb]">
+                    <div className="text-[10.5px] font-bold uppercase tracking-[0.12em] text-[#b2b1cc]">
                       Odometer
                     </div>
                     <div className="mt-1 flex items-center gap-1.5 text-sm font-bold">
                       <Gauge className="h-3.5 w-3.5" />
                       {scooty.last_km.toLocaleString("en-IN")} km
                     </div>
-                    <div className="mt-0.5 text-[11px] text-[#9d9cbb]">
+                    <div className="mt-0.5 text-[11px] text-[#b2b1cc]">
                       {scooty.km_updated_at
                         ? `Updated ${formatDisplayDate(scooty.km_updated_at)}`
                         : "Not updated yet"}
@@ -431,7 +555,7 @@ export default function CustomerDetailPage() {
                               )}
                             </div>
                           </div>
-                          {!settled && (
+                          {!settled ? (
                             <Button
                               size="sm"
                               variant={d.state.effectiveStatus === "upcoming" ? "outline" : "default"}
@@ -439,6 +563,16 @@ export default function CustomerDetailPage() {
                             >
                               <Check className="h-4 w-4" />
                               {d.state.effectiveStatus === "void" ? "Mark paid ₹100" : "Mark done"}
+                            </Button>
+                          ) : (
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => undoService(svc.id)}
+                              title="Undo completion"
+                            >
+                              <RotateCcw className="h-3.5 w-3.5" />
+                              Reopen
                             </Button>
                           )}
                         </div>
@@ -497,6 +631,17 @@ export default function CustomerDetailPage() {
                   </dd>
                 </div>
               </div>
+              {customer.dob && (
+                <div className="flex items-start gap-3.5">
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent-ink">
+                    <Cake className="h-4 w-4" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <dt className="text-[11px] font-bold uppercase tracking-[0.12em] text-muted">Birthday</dt>
+                    <dd className="mt-0.5 text-sm font-semibold">{formatDisplayDate(customer.dob)}</dd>
+                  </div>
+                </div>
+              )}
               {customer.address && (
                 <div className="flex items-start gap-3.5">
                   <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand-soft text-brand">
@@ -522,9 +667,21 @@ export default function CustomerDetailPage() {
               subtitle={loan ? undefined : "No loan on file"}
               action={
                 scooty && (!loan || loan.status === "closed") ? (
-                  <Button size="sm" variant="outline" onClick={() => setLoanModalOpen(true)}>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      setLoanForm(initialLoanForm(scooty.delivery_date));
+                      setLoanModalOpen(true);
+                    }}
+                  >
                     <Plus className="h-4 w-4" />
                     Add
+                  </Button>
+                ) : loan ? (
+                  <Button size="sm" variant="ghost" onClick={openEditLoan}>
+                    <PencilLine className="h-4 w-4" />
+                    Edit
                   </Button>
                 ) : undefined
               }
@@ -658,7 +815,7 @@ export default function CustomerDetailPage() {
         ) : (
           <ul className="divide-y divide-line border-t border-line">
             {(showAllHistory ? reminders : reminders.slice(0, 6)).map((rem) => {
-              const meta = REMINDER_TYPE_META[rem.type];
+              const meta = getReminderMeta(rem.type);
               const { en } = splitBilingualMessage(rem.message_text);
               const future = rem.due_date > today;
               return (
@@ -705,7 +862,7 @@ export default function CustomerDetailPage() {
       <div className="flex justify-center pb-2">
         <button
           type="button"
-          onClick={handleDeleteCustomer}
+          onClick={() => setDeleteConfirmOpen(true)}
           className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl px-4 py-2 text-[13px] font-semibold text-rose-700 hover:bg-rose-50"
         >
           <Trash2 className="h-4 w-4" />
@@ -713,6 +870,7 @@ export default function CustomerDetailPage() {
         </button>
       </div>
 
+      {/* Edit Profile Dialog */}
       <Dialog open={editOpen} onOpenChange={setEditOpen}>
         <DialogContent>
           <DialogHeader>
@@ -734,9 +892,15 @@ export default function CustomerDetailPage() {
                 <Input id="e-email" type="email" value={editEmail} onChange={(e) => setEditEmail(e.target.value)} />
               </div>
             </div>
-            <div>
-              <Label htmlFor="e-address">Address</Label>
-              <Input id="e-address" value={editAddress} onChange={(e) => setEditAddress(e.target.value)} />
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div>
+                <Label htmlFor="e-dob">Birthday (for birthday wish)</Label>
+                <Input id="e-dob" type="date" value={editDob} onChange={(e) => setEditDob(e.target.value)} />
+              </div>
+              <div>
+                <Label htmlFor="e-address">Address</Label>
+                <Input id="e-address" value={editAddress} onChange={(e) => setEditAddress(e.target.value)} />
+              </div>
             </div>
             <div>
               <Label htmlFor="e-notes">Notes</Label>
@@ -752,6 +916,46 @@ export default function CustomerDetailPage() {
         </DialogContent>
       </Dialog>
 
+      {/* Edit Scooty Dialog */}
+      <Dialog open={editScootyOpen} onOpenChange={setEditScootyOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Edit scooty</DialogTitle>
+            <DialogDescription>
+              Changing the delivery date recalculates pending month-based free service dates.
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleSaveScooty} className="space-y-4">
+            <div>
+              <Label htmlFor="sc-model">Model</Label>
+              <Input
+                id="sc-model"
+                value={editModel}
+                onChange={(e) => setEditModel(e.target.value)}
+                required
+              />
+            </div>
+            <div>
+              <Label htmlFor="sc-date">Delivery date</Label>
+              <Input
+                id="sc-date"
+                type="date"
+                value={editDeliveryDate}
+                onChange={(e) => setEditDeliveryDate(e.target.value)}
+                required
+              />
+            </div>
+            <div className="flex justify-end gap-2.5">
+              <Button type="button" variant="ghost" onClick={() => setEditScootyOpen(false)}>
+                Cancel
+              </Button>
+              <Button type="submit">Save scooty</Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Complete Service Dialog */}
       <Dialog open={Boolean(serviceModal)} onOpenChange={(o) => !o && setServiceModal(null)}>
         <DialogContent>
           <DialogHeader>
@@ -773,7 +977,7 @@ export default function CustomerDetailPage() {
             </div>
             {modalWillCharge && (
               <p className="rounded-xl bg-rose-50 px-4 py-3 text-[13px] font-semibold text-rose-700">
-                The grace period is over, so this visit is recorded as paid (₹100).
+                For {formatDisplayDate(doneDate)}, the grace period has ended, so this visit is recorded as paid (₹100).
               </p>
             )}
             <div className="flex justify-end gap-2.5">
@@ -786,16 +990,17 @@ export default function CustomerDetailPage() {
         </DialogContent>
       </Dialog>
 
+      {/* Add Loan Dialog */}
       <Dialog open={loanModalOpen} onOpenChange={setLoanModalOpen}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Add loan EMI</DialogTitle>
-<DialogDescription>
-              Reminders go out 3 days, 1 day and on the EMI date, with the amount and company.
+            <DialogDescription>
+              One reminder goes out 3 days before each EMI date, with the amount and finance company.
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={handleAddLoan} className="space-y-4">
-            <LoanFields idPrefix="l" value={loanForm} onChange={setLoanForm} />
+            <LoanFields idPrefix="l" value={loanForm} onChange={setLoanForm} showStartDate />
             <div className="flex justify-end gap-2.5">
               <Button type="button" variant="ghost" onClick={() => setLoanModalOpen(false)}>
                 Cancel
@@ -803,6 +1008,117 @@ export default function CustomerDetailPage() {
               <Button type="submit">Add loan</Button>
             </div>
           </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Edit Loan Dialog */}
+      <Dialog open={editLoanOpen} onOpenChange={setEditLoanOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Edit loan details</DialogTitle>
+            <DialogDescription>Correct company, EMI amount, tenure or EMI date.</DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleSaveLoanEdit} className="space-y-4">
+            <div>
+              <Label>Finance company</Label>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {FINANCE_COMPANIES.map(({ name }) => (
+                  <button
+                    key={name}
+                    type="button"
+                    onClick={() => setEditLoanCompany(name)}
+                    className={cn(
+                      "h-11 cursor-pointer rounded-xl border px-3 text-sm font-semibold transition-colors",
+                      editLoanCompany === name
+                        ? "border-brand bg-brand-soft text-brand"
+                        : "border-line-strong bg-surface text-ink-2 hover:bg-surface-2"
+                    )}
+                  >
+                    {name}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div>
+                <Label htmlFor="el-amt">EMI amount (₹)</Label>
+                <Input
+                  id="el-amt"
+                  type="number"
+                  min={1}
+                  value={editLoanAmount}
+                  onChange={(e) => setEditLoanAmount(e.target.value)}
+                  required
+                />
+              </div>
+              <div>
+                <Label htmlFor="el-ten">Tenure (months)</Label>
+                <Input
+                  id="el-ten"
+                  type="number"
+                  min={1}
+                  max={120}
+                  value={editLoanTenure}
+                  onChange={(e) => setEditLoanTenure(e.target.value)}
+                  required
+                />
+              </div>
+              <div>
+                <Label htmlFor="el-paid">EMIs paid</Label>
+                <Input
+                  id="el-paid"
+                  type="number"
+                  min={0}
+                  value={editLoanPaid}
+                  onChange={(e) => setEditLoanPaid(e.target.value)}
+                  required
+                />
+              </div>
+              <div>
+                <Label htmlFor="el-next">Next EMI date</Label>
+                <Input
+                  id="el-next"
+                  type="date"
+                  value={editLoanNextDate}
+                  onChange={(e) => setEditLoanNextDate(e.target.value)}
+                  required
+                />
+              </div>
+            </div>
+            <div className="flex justify-end gap-2.5">
+              <Button type="button" variant="ghost" onClick={() => setEditLoanOpen(false)}>
+                Cancel
+              </Button>
+              <Button type="submit">Save loan</Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Accessible Delete Confirmation Dialog */}
+      <Dialog open={deleteConfirmOpen} onOpenChange={setDeleteConfirmOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Delete {customer.name}?</DialogTitle>
+            <DialogDescription>
+              This permanently removes the customer, their scooty, free service records, loan
+              history, and scheduled messages. This cannot be undone.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex justify-end gap-2.5 pt-2">
+            <Button type="button" variant="ghost" onClick={() => setDeleteConfirmOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={deleting}
+              onClick={handleConfirmDeleteCustomer}
+            >
+              <Trash2 className="h-4 w-4" />
+              {deleting ? "Deleting…" : "Delete permanently"}
+            </Button>
+          </div>
         </DialogContent>
       </Dialog>
     </div>

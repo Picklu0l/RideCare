@@ -5,8 +5,8 @@ import type {
   Scooty,
   ServiceRecord,
 } from "@/types/ridecare";
-import { REMINDER_TYPE_META } from "@/lib/templates";
-import { addDays } from "@/lib/utils";
+import { getReminderMeta } from "@/lib/templates";
+import { addDays, addMonthsSafe } from "@/lib/utils";
 import { makeActivity } from "@/lib/activity-entry";
 import { formatRupees } from "@/lib/loan";
 import { getGraceEndDate } from "@/lib/schedule";
@@ -16,12 +16,16 @@ export interface OdometerUpdate {
   scooty: Scooty;
   previousKm: number;
   dueNow: ServiceRecord[];
+  reverted: ServiceRecord[];
   entries: ActivityEntry[];
 }
 
 /**
- * Sets the scooty's current km. Any pending free service whose km target has been reached
- * becomes due today, even when its month-based date is still in the future.
+ * Sets the scooty's current km.
+ * - Pulls ONLY the earliest pending service whose km target has been reached (so service #2
+ *   does not start its 10-day grace countdown before service #1 is completed).
+ * - If a pending service was previously km-triggered and a typo downward leaves km below its
+ *   km_target, restores its month-based due_date.
  */
 export function applyOdometer(
   db: RideCareDatabase,
@@ -34,17 +38,32 @@ export function applyOdometer(
 
   const updatedScooty: Scooty = { ...scooty, last_km: km, km_updated_at: today };
   const dueNow: ServiceRecord[] = [];
+  const reverted: ServiceRecord[] = [];
+
+  const scootyPending = db.services
+    .filter((s) => s.scooty_id === scootyId && s.status === "pending")
+    .sort((a, b) => a.number - b.number);
+  const nextPendingId = scootyPending[0]?.id;
+
   const services = db.services.map((svc) => {
-    if (
-      svc.scooty_id === scootyId &&
-      svc.status === "pending" &&
-      km >= svc.km_target &&
-      svc.due_date > today
-    ) {
+    if (svc.scooty_id !== scootyId || svc.status !== "pending") return svc;
+
+    if (svc.km_triggered && km < svc.km_target) {
+      const restored = {
+        ...svc,
+        due_date: addMonthsSafe(scooty.delivery_date, svc.number),
+        km_triggered: false,
+      };
+      reverted.push(restored);
+      return restored;
+    }
+
+    if (svc.id === nextPendingId && km >= svc.km_target && svc.due_date > today) {
       const pulled = { ...svc, due_date: today, km_triggered: true };
       dueNow.push(pulled);
       return pulled;
     }
+
     return svc;
   });
 
@@ -80,6 +99,7 @@ export function applyOdometer(
     scooty: updatedScooty,
     previousKm: scooty.last_km,
     dueNow,
+    reverted,
     entries,
   };
 }
@@ -160,7 +180,7 @@ export function buildTimeline(db: RideCareDatabase, customerId: string): Timelin
 
   for (const r of db.reminders) {
     if (r.customer_id !== customerId || r.status !== "sent" || !r.sent_at) continue;
-    const meta = REMINDER_TYPE_META[r.type];
+    const meta = getReminderMeta(r.type);
     items.push({
       id: `msg-${r.id}`,
       at: r.sent_at,
