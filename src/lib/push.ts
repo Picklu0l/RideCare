@@ -44,12 +44,12 @@ function defaultSender(): PushSender {
 
 export function isExpiredPushError(err: unknown): boolean {
   const status = (err as { statusCode?: number } | null)?.statusCode;
-  return status === 404 || status === 410;
+  return status === 401 || status === 403 || status === 404 || status === 410;
 }
 
 /**
  * Sends one notification to every stored subscription. Subscriptions the push service reports as
- * gone (404/410) are deleted; any other failure keeps the subscription for the next day.
+ * gone (404/410) or VAPID-mismatched/unauthorized (401/403) are deleted; other errors are kept.
  */
 export async function sendPushToAll(
   store: PushStore,

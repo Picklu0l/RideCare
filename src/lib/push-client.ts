@@ -60,6 +60,36 @@ function keyToBytes(base64Url: string): Uint8Array<ArrayBuffer> {
   return bytes;
 }
 
+const SYNCED_KEY = "ridecare:push-synced";
+
+export function keysMatch(sub: PushSubscription, expectedPublicKey: string): boolean {
+  const existing = sub.options?.applicationServerKey;
+  if (!existing) return true;
+  const actual = new Uint8Array(existing);
+  const expected = keyToBytes(expectedPublicKey);
+  if (actual.length !== expected.length) return false;
+  for (let i = 0; i < actual.length; i += 1) {
+    if (actual[i] !== expected[i]) return false;
+  }
+  return true;
+}
+
+function recordSynced(endpoint: string, publicKey: string) {
+  try {
+    window.localStorage.setItem(SYNCED_KEY, `${publicKey}::${endpoint}`);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function alreadySynced(endpoint: string, publicKey: string): boolean {
+  try {
+    return window.localStorage.getItem(SYNCED_KEY) === `${publicKey}::${endpoint}`;
+  } catch {
+    return false;
+  }
+}
+
 export interface PushServerStatus {
   configured: boolean;
   publicKey: string | null;
@@ -112,6 +142,11 @@ export async function enablePush(): Promise<void> {
 
   const reg = await registration();
   let sub = await reg.pushManager.getSubscription();
+  if (sub && !keysMatch(sub, status.publicKey)) {
+    await sub.unsubscribe().catch(() => undefined);
+    sub = null;
+  }
+  const createdFresh = !sub;
   if (!sub) {
     try {
       sub = await reg.pushManager.subscribe({
@@ -124,12 +159,25 @@ export async function enablePush(): Promise<void> {
       );
     }
   }
-  await saveOnServer(sub);
-  setFlag(true);
+  try {
+    await saveOnServer(sub);
+    recordSynced(sub.endpoint, status.publicKey);
+    setFlag(true);
+  } catch (err) {
+    if (createdFresh) {
+      await sub.unsubscribe().catch(() => undefined);
+    }
+    throw err;
+  }
 }
 
 export async function disablePush(): Promise<void> {
   setFlag(false);
+  try {
+    window.localStorage.removeItem(SYNCED_KEY);
+  } catch {
+    // Ignore storage errors
+  }
   const sub = await currentSubscription().catch(() => null);
   if (!sub) return;
   const endpoint = sub.endpoint;
@@ -155,13 +203,23 @@ export async function resyncPush(): Promise<void> {
     const status = await fetchPushStatus();
     if (!status.configured || !status.publicKey) return;
     const reg = await registration();
-    const sub =
-      (await reg.pushManager.getSubscription()) ??
-      (await reg.pushManager.subscribe({
+    let sub = await reg.pushManager.getSubscription();
+    if (sub && !keysMatch(sub, status.publicKey)) {
+      await sub.unsubscribe().catch(() => undefined);
+      sub = null;
+    }
+    const created = !sub;
+    if (!sub) {
+      sub = await reg.pushManager.subscribe({
         userVisibleOnly: true,
         applicationServerKey: keyToBytes(status.publicKey),
-      }));
+      });
+    }
+    if (!created && status.devices > 0 && alreadySynced(sub.endpoint, status.publicKey)) {
+      return;
+    }
     await saveOnServer(sub);
+    recordSynced(sub.endpoint, status.publicKey);
   } catch {
     // Best effort; the next app open tries again.
   }

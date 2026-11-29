@@ -58,6 +58,7 @@ export function DailyCheckinSettings() {
   const { db, notify, updateSettings } = useRideCare();
   const [availability, setAvailability] = useState<PushAvailability | "checking">("checking");
   const [server, setServer] = useState<ServerState>("checking");
+  const [serverDevices, setServerDevices] = useState<number | null>(null);
   const [enabled, setEnabled] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -67,8 +68,10 @@ export function DailyCheckinSettings() {
     try {
       const status = await fetchPushStatus();
       setServer(status.configured ? "configured" : "missing");
+      setServerDevices(status.devices);
     } catch {
       setServer("error");
+      setServerDevices(null);
     }
     if (next === "ready") {
       const sub = await currentSubscription().catch(() => null);
@@ -86,10 +89,12 @@ export function DailyCheckinSettings() {
       if (next) {
         await enablePush();
         setEnabled(true);
+        setServerDevices((d) => Math.max(1, d ?? 1));
         notify({ title: "Daily check-in is on", description: "You will get a morning notification when reminders are due.", variant: "success" });
       } else {
         await disablePush();
         setEnabled(false);
+        setServerDevices((d) => (d && d > 0 ? d - 1 : 0));
         notify({ title: "Daily check-in is off" });
       }
     } catch (err) {
@@ -187,6 +192,14 @@ export function DailyCheckinSettings() {
           <Bell className="h-4 w-4" />
           Your phone will ask for permission when you turn this on.
         </p>
+      )}
+      {enabled && server === "configured" && serverDevices === 0 && (
+        <div className="flex gap-2.5 rounded-xl bg-accent-soft p-3.5 text-[13px] text-accent-ink" data-push-note="resync">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+          <p>
+            This browser has notification permission, but no device is registered on the server yet. Turn the switch off and back on to register this device.
+          </p>
+        </div>
       )}
 
       <div className="flex flex-wrap items-center gap-3">

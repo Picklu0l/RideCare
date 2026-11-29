@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { effectiveSenderEmail, isPlaceholderEmail } from "@/lib/utils";
 import { fetchAllPages } from "@/lib/supabase/paginate";
 import { runDailyCheckin } from "@/lib/daily-checkin";
+import { isExpiredPushError } from "@/lib/push";
 import type { PushStore, StoredPushSubscription } from "@/lib/push-store";
 
 test("H1: seeded placeholder sender_email is ignored and falls back to GMAIL_USER", () => {
@@ -97,4 +98,13 @@ test("H3: daily check-in uses a date-scoped notification tag so each day alerts 
   });
   assert.equal(res.push.sent, 1);
   assert.equal(sentTag, "ridecare-daily-2026-11-29");
+});
+
+test("M1: isExpiredPushError prunes 401/403/404/410 push subscriptions", () => {
+  assert.equal(isExpiredPushError({ statusCode: 401 }), true);
+  assert.equal(isExpiredPushError({ statusCode: 403 }), true);
+  assert.equal(isExpiredPushError({ statusCode: 404 }), true);
+  assert.equal(isExpiredPushError({ statusCode: 410 }), true);
+  assert.equal(isExpiredPushError({ statusCode: 429 }), false);
+  assert.equal(isExpiredPushError({ statusCode: 500 }), false);
 });
