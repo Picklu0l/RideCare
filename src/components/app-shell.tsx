@@ -163,14 +163,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       icon: BarChart3,
       match: (p: string) => p.startsWith("/reports"),
     },
-    {
-      href: "/settings",
-      label: "Settings",
-      mobileLabel: "Settings",
-      icon: Settings,
-      match: (p: string) => p.startsWith("/settings"),
-    },
   ];
+
+  const isSettingsActive = pathname.startsWith("/settings");
 
   const handleInstall = async () => {
     if (!installPrompt) return;
@@ -336,6 +331,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <Download className="h-4 w-4" />
             </Button>
           )}
+          <Link
+            href="/settings"
+            aria-label="Settings"
+            title="Settings"
+            aria-current={isSettingsActive ? "page" : undefined}
+            className={cn(
+              "inline-flex h-11 w-11 items-center justify-center rounded-xl border transition-colors",
+              isSettingsActive
+                ? "border-brand/30 bg-brand-soft text-brand"
+                : "border-line bg-surface text-muted hover:bg-paper hover:text-ink"
+            )}
+          >
+            <Settings className="h-[18px] w-[18px]" strokeWidth={2} />
+          </Link>
           <Button size="sm" onClick={() => openAddDelivery()}>
             <Plus className="h-4 w-4" strokeWidth={2.6} />
             Delivery
@@ -344,7 +353,24 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </header>
 
       <main className="min-w-0 flex-1 pb-[calc(7rem+env(safe-area-inset-bottom))] md:pb-12 md:pl-[76px] lg:pl-64 print:p-0 print:pb-0">
-        <div className="mx-auto max-w-6xl py-6 pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] sm:px-7 sm:py-9 lg:px-10 print:max-w-none print:p-0">
+        {/* Desktop top utility bar */}
+        <header className="no-print sticky top-0 z-20 hidden h-14 items-center justify-end border-b border-line/60 bg-paper/85 px-7 backdrop-blur md:flex lg:px-10 print:hidden">
+          <Link
+            href="/settings"
+            aria-label="Settings"
+            title="Settings"
+            aria-current={isSettingsActive ? "page" : undefined}
+            className={cn(
+              "inline-flex h-11 w-11 items-center justify-center rounded-xl border transition-colors",
+              isSettingsActive
+                ? "border-brand/30 bg-brand-soft text-brand"
+                : "border-line bg-surface text-muted hover:bg-paper hover:text-ink"
+            )}
+          >
+            <Settings className="h-[18px] w-[18px]" strokeWidth={2} />
+          </Link>
+        </header>
+        <div className="mx-auto max-w-6xl py-6 pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] sm:px-7 sm:py-7 lg:px-10 print:max-w-none print:p-0">
           {(isOffline || usingCachedData) && (
             <div
               role="status"
@@ -372,7 +398,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       {/* Mobile bottom navigation */}
       <nav
         aria-label="Primary mobile navigation"
-        className="no-print fixed inset-x-[max(0.5rem,env(safe-area-inset-left))] bottom-[max(0.65rem,env(safe-area-inset-bottom))] z-30 grid h-16 grid-cols-5 rounded-2xl bg-side/95 p-1 shadow-lift backdrop-blur md:hidden print:hidden"
+        className="no-print fixed inset-x-[max(0.5rem,env(safe-area-inset-left))] bottom-[max(0.65rem,env(safe-area-inset-bottom))] z-30 grid h-16 grid-cols-4 rounded-2xl bg-side/95 p-1 shadow-lift backdrop-blur md:hidden print:hidden"
       >
         {navItems.map((item) => {
           const active = item.match(pathname);
