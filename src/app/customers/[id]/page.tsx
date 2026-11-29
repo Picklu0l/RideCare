@@ -59,6 +59,7 @@ import {
   buildWhatsAppUrl,
   cn,
   dateInIndia,
+  daysBetween,
   formatDisplayDate,
   formatShortDate,
 } from "@/lib/utils";
@@ -306,6 +307,22 @@ export default function CustomerDetailPage() {
   const handleCompleteService = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!serviceModal) return;
+    if (!doneDate || doneDate > today) {
+      notify({
+        title: "Check service date",
+        description: "Service date cannot be in the future.",
+        variant: "error",
+      });
+      return;
+    }
+    if (scooty && doneDate < scooty.delivery_date) {
+      notify({
+        title: "Check service date",
+        description: `Service date cannot be before delivery (${formatDisplayDate(scooty.delivery_date)}).`,
+        variant: "error",
+      });
+      return;
+    }
     const computed = computeServiceState(serviceModal, doneDate, { ignoreVoidStatus: true });
     await completeService(serviceModal.id, {
       doneDate,
@@ -314,6 +331,9 @@ export default function CustomerDetailPage() {
     });
     setServiceModal(null);
   };
+
+  const defaultLoanStartDate = (deliveryDate: string) =>
+    daysBetween(deliveryDate, today) > 35 ? today : deliveryDate;
 
   const handleAddLoan = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -329,7 +349,7 @@ export default function CustomerDetailPage() {
       scooty_id: scooty.id,
     });
     setLoanModalOpen(false);
-    setLoanForm(initialLoanForm(scooty.delivery_date));
+    setLoanForm(initialLoanForm(defaultLoanStartDate(scooty.delivery_date)));
   };
 
   const openEditLoan = () => {
@@ -671,7 +691,7 @@ export default function CustomerDetailPage() {
                     size="sm"
                     variant="outline"
                     onClick={() => {
-                      setLoanForm(initialLoanForm(scooty.delivery_date));
+                      setLoanForm(initialLoanForm(defaultLoanStartDate(scooty.delivery_date)));
                       setLoanModalOpen(true);
                     }}
                   >
@@ -708,7 +728,7 @@ export default function CustomerDetailPage() {
                 <LoanProgress loan={loan} className="mt-4" />
                 <dl className="mt-4 grid grid-cols-2 gap-3 text-[13px]">
                   <div>
-                    <dt className="text-xs font-semibold text-muted">Started (delivery date)</dt>
+                    <dt className="text-xs font-semibold text-muted">Scooty delivered</dt>
                     <dd className="mt-0.5 font-bold">{scooty ? formatDisplayDate(scooty.delivery_date) : "-"}</dd>
                   </div>
                   <div>
@@ -968,7 +988,15 @@ export default function CustomerDetailPage() {
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
                 <Label htmlFor="s-date">Service date</Label>
-                <Input id="s-date" type="date" value={doneDate} onChange={(e) => setDoneDate(e.target.value)} required />
+                <Input
+                  id="s-date"
+                  type="date"
+                  min={scooty?.delivery_date}
+                  max={today}
+                  value={doneDate}
+                  onChange={(e) => setDoneDate(e.target.value)}
+                  required
+                />
               </div>
               <div>
                 <Label htmlFor="s-km">Odometer (km)</Label>

@@ -61,6 +61,35 @@ export function withNextEmiDate<T extends Pick<Loan, "next_emi_date"> & { emi_da
   return { ...loan, next_emi_date: nextEmiDate, emi_day: emiDayFromDate(nextEmiDate) };
 }
 
+export function applyLoanEdits(
+  target: Loan,
+  patch: Partial<Pick<Loan, "company" | "emi_amount" | "tenure_months" | "emis_paid" | "next_emi_date">>
+): Loan {
+  const tenure = Math.max(1, Math.round(patch.tenure_months ?? target.tenure_months));
+  const paid = Math.max(0, Math.min(tenure, Math.round(patch.emis_paid ?? target.emis_paid)));
+  const dateChanged = !!patch.next_emi_date && patch.next_emi_date !== target.next_emi_date;
+  const companyChanged = !!patch.company && patch.company !== target.company;
+  const nextCompany = patch.company ?? target.company;
+  const nextDate = patch.next_emi_date ?? target.next_emi_date;
+  const nextEmiDay = dateChanged
+    ? emiDayFromDate(nextDate)
+    : companyChanged
+    ? emiDayFor(nextCompany) ?? emiDayFromDate(nextDate)
+    : target.emi_day ?? null;
+
+  return {
+    ...target,
+    ...patch,
+    company: nextCompany,
+    next_emi_date: nextDate,
+    emi_day: nextEmiDay,
+    tenure_months: tenure,
+    emis_paid: paid,
+    emi_amount: Math.max(0, Math.round(patch.emi_amount ?? target.emi_amount)),
+    status: paid >= tenure ? "closed" : "active",
+  };
+}
+
 function emiDateInMonth(year: number, monthIndex: number, emiDay: number): string {
   const lastDay = new Date(Date.UTC(year, monthIndex + 1, 0)).getUTCDate();
   return toISODate(new Date(Date.UTC(year, monthIndex, Math.min(emiDay, lastDay))));

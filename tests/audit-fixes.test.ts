@@ -5,6 +5,7 @@ import { effectiveSenderEmail, isPlaceholderEmail } from "@/lib/utils";
 import { fetchAllPages } from "@/lib/supabase/paginate";
 import { runDailyCheckin } from "@/lib/daily-checkin";
 import { isExpiredPushError } from "@/lib/push";
+import { applyLoanEdits } from "@/lib/loan";
 import type { PushStore, StoredPushSubscription } from "@/lib/push-store";
 
 test("H1: seeded placeholder sender_email is ignored and falls back to GMAIL_USER", () => {
@@ -107,4 +108,26 @@ test("M1: isExpiredPushError prunes 401/403/404/410 push subscriptions", () => {
   assert.equal(isExpiredPushError({ statusCode: 410 }), true);
   assert.equal(isExpiredPushError({ statusCode: 429 }), false);
   assert.equal(isExpiredPushError({ statusCode: 500 }), false);
+});
+
+test("M9: changing loan company without changing next_emi_date syncs emi_day to new company rule", () => {
+  const bajaj = {
+    id: "l1",
+    customer_id: "c1",
+    scooty_id: "s1",
+    company: "Bajaj Finance",
+    emi_amount: 3200,
+    tenure_months: 12,
+    emis_paid: 2,
+    next_emi_date: "2026-12-01",
+    emi_day: 1,
+    status: "active" as const,
+    created_at: "2026-10-01T00:00:00Z",
+  };
+  const switched = applyLoanEdits(bajaj, { company: "Akasa Finance" });
+  assert.equal(switched.company, "Akasa Finance");
+  assert.equal(switched.emi_day, 5);
+
+  const customDate = applyLoanEdits(bajaj, { company: "Akasa Finance", next_emi_date: "2026-12-12" });
+  assert.equal(customDate.emi_day, 12);
 });

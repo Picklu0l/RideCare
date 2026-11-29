@@ -25,10 +25,10 @@ import { latestChannel, withChannelUsed } from "@/lib/reminder-channels";
 import { makeActivity } from "@/lib/activity-entry";
 import {
   advanceLoanOneCycle,
+  applyLoanEdits,
   buildLoan,
   formatRupees,
   loanProgressLabel,
-  withNextEmiDate,
 } from "@/lib/loan";
 import {
   addMonthsSafe,
@@ -1165,18 +1165,7 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
       const target = current.loans.find((l) => l.id === loanId);
       if (!target) return;
 
-      const tenure = Math.max(1, Math.round(patch.tenure_months ?? target.tenure_months));
-      const paid = Math.max(0, Math.min(tenure, Math.round(patch.emis_paid ?? target.emis_paid)));
-      const dateChanged = !!patch.next_emi_date && patch.next_emi_date !== target.next_emi_date;
-      const updatedLoan: Loan = {
-        ...target,
-        ...patch,
-        ...(dateChanged && patch.next_emi_date ? withNextEmiDate(target, patch.next_emi_date) : {}),
-        tenure_months: tenure,
-        emis_paid: paid,
-        emi_amount: Math.max(0, Math.round(patch.emi_amount ?? target.emi_amount)),
-        status: paid >= tenure ? "closed" : "active",
-      };
+      const updatedLoan = applyLoanEdits(target, patch);
 
       const editEntry = makeActivity({
         customer_id: target.customer_id,

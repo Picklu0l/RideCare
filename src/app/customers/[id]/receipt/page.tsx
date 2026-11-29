@@ -36,7 +36,13 @@ export default function CustomerReceiptPage() {
     () =>
       db.loans
         .filter((l) => l.customer_id === params.id)
-        .sort((a, b) => b.created_at.localeCompare(a.created_at))[0],
+        .sort((a, b) =>
+          a.status === b.status
+            ? b.created_at.localeCompare(a.created_at)
+            : a.status === "active"
+            ? -1
+            : 1
+        )[0],
     [db.loans, params.id]
   );
 
@@ -101,7 +107,9 @@ export default function CustomerReceiptPage() {
     if (loan) {
       lines.push(
         "",
-        `Loan: ${loan.company} · ${formatRupees(loan.emi_amount)}/month · ${loanProgressLabel(loan)} · Next EMI ${formatDisplayDate(loan.next_emi_date)}`
+        `Loan: ${loan.company} · ${formatRupees(loan.emi_amount)}/month · ${loanProgressLabel(loan)}${
+          loan.status === "active" ? ` · Next EMI ${formatDisplayDate(loan.next_emi_date)}` : ""
+        }`
       );
     }
     try {
