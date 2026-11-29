@@ -116,6 +116,22 @@ export const DEFAULT_TEMPLATES: Omit<MessageTemplate, "updated_at">[] = [
     text_bn:
       "ধন্যবাদ {customer_name}! 🙏 আপনার {model}-এর {service_ordinal_bn} ফ্রি সার্ভিস সম্পন্ন হয়েছে ✅ এটিই ছিল শেষ ফ্রি সার্ভিস, তাই আপনার সব ফ্রি সার্ভিস এখন সম্পূর্ণ। {business_name}-এর সঙ্গে থাকার জন্য ধন্যবাদ; পরবর্তী সার্ভিসের জন্য আমরা সবসময় পাশে আছি।\n⭐ আমাদের সার্ভিস ভালো লাগলে অনুগ্রহ করে গুগলে রেটিং দিন: {google_review_link}",
   },
+  {
+    type: "free_services_complete",
+    label: "All Free Services Completed (care advice)",
+    text_en:
+      "Congratulations {customer_name}! 🎉 All 3 free services for your {model} are now complete ✅ To keep your scooty in top shape, please get it checked regularly by our technician at {business_name} A routine check helps your battery stay healthy and gives you a smooth, trouble-free ride 🔋 We are always happy to help!",
+    text_bn:
+      "অভিনন্দন {customer_name}! 🎉 আপনার {model}-এর ৩টি ফ্রি সার্ভিসই এখন সম্পূর্ণ ✅ স্কুটি সবসময় ভালো রাখতে নিয়মিত {business_name}-এর টেকনিশিয়ানকে দিয়ে দেখিয়ে নিন নিয়মিত পরীক্ষায় ব্যাটারির স্বাস্থ্য ভালো থাকে এবং যাত্রা হয় মসৃণ ও ঝামেলামুক্ত 🔋 আমরা সবসময় আপনার পাশে আছি!",
+  },
+  {
+    type: "care_checkup_reminder",
+    label: "Care Check-up Reminder (every 4 months)",
+    text_en:
+      "Hi {customer_name} 😊 A friendly reminder from {business_name}: it is time for a regular check-up of your {model} A quick look by our technician keeps your battery healthy 🔋 and your rides trouble-free 🛵\nBook your slot here: {booking_link}",
+    text_bn:
+      "নমস্কার {customer_name} 😊 {business_name} থেকে একটি ছোট্ট মনে করিয়ে দেওয়া: আপনার {model}-এর নিয়মিত চেক-আপের সময় হয়েছে আমাদের টেকনিশিয়ানের একটু দেখাতেই ব্যাটারি ভালো থাকে 🔋 আর যাত্রা হয় ঝামেলামুক্ত 🛵\nএখানে বুক করুন: {booking_link}",
+  },
 ];
 
 /**
@@ -166,6 +182,8 @@ export const REMINDER_TYPE_META: Record<
   festival_wish: { label: "Festival wish", shortLabel: "Festival", tone: "indigo", group: "wishes" },
   service_completed: { label: "Service completed", shortLabel: "Completed", tone: "emerald", group: "service" },
   service_completed_final: { label: "Free services completed", shortLabel: "All done", tone: "emerald", group: "service" },
+  free_services_complete: { label: "Care advice after free services", shortLabel: "Care advice", tone: "emerald", group: "service" },
+  care_checkup_reminder: { label: "Care check-up (every 4 months)", shortLabel: "Check-up", tone: "sky", group: "service" },
 };
 
 export function getReminderMeta(type: string): {
@@ -380,6 +398,8 @@ const EMAIL_SUBJECT_PREFIX: Record<string, string> = {
   festival_wish: "🎉 Warm festive wishes",
   service_completed: "✅ Your free service is complete",
   service_completed_final: "✅ All your free services are complete",
+  free_services_complete: "🔋 Keeping your ride in top shape",
+  care_checkup_reminder: "🔧 Time for a friendly check-up",
 };
 
 /** Friendly, emoji-led email subject: business name first, then what the message is about. */

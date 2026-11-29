@@ -159,6 +159,27 @@ interface ExpectedReminder {
 
 const SERVICE_COMPLETED_TYPES: ReminderType[] = ["service_completed", "service_completed_final"];
 
+export const CARE_ADVICE_DELAY_DAYS = 3;
+export const CARE_CHECKUP_INTERVAL_MONTHS = 4;
+const CARE_CHECKUP_MAX_CYCLES = 30;
+const CARE_CHECKUP_MIN_GAP_DAYS = 60;
+const CARE_TYPES: ReminderType[] = ["free_services_complete", "care_checkup_reminder"];
+
+/** Date the last of the 3 free services was completed, or null until all 3 are done (paid/void do not count). */
+export function allFreeServicesDoneOn(services: ServiceRecord[], scootyId: string): string | null {
+  const mine = services.filter((s) => s.scooty_id === scootyId);
+  const done = [1, 2, 3].map((n) => mine.find((s) => s.number === n));
+  if (done.some((s) => !s || s.status !== "done" || !s.done_date)) return null;
+  return done.map((s) => s!.done_date as string).sort().at(-1) ?? null;
+}
+
+/** Check-up dates: every 4 months counted from the last free service (k = 1, 2, 3 ...). */
+export function careCheckupDates(lastDoneDate: string): string[] {
+  return Array.from({ length: CARE_CHECKUP_MAX_CYCLES }, (_, i) =>
+    addMonthsSafe(lastDoneDate, CARE_CHECKUP_INTERVAL_MONTHS * (i + 1))
+  );
+}
+
 const SERVICE_PENDING_TYPES: ReminderType[] = [
   "service_reminder_7d",
   "service_due",
@@ -248,6 +269,28 @@ function computeExpectedReminders(db: RideCareDatabase, today: string): Expected
               next_due_date: upcoming.due_date,
             }
           : ctx,
+      });
+    }
+  }
+
+  for (const scooty of db.scooties) {
+    const lastDone = allFreeServicesDoneOn(db.services, scooty.id);
+    if (!lastDone) continue;
+    const ctx = { model: scooty.model };
+    out.push({
+      customerId: scooty.customer_id,
+      type: "free_services_complete",
+      refId: scooty.id,
+      dueDate: addDays(lastDone, CARE_ADVICE_DELAY_DAYS),
+      ctx,
+    });
+    for (const dueDate of careCheckupDates(lastDone)) {
+      out.push({
+        customerId: scooty.customer_id,
+        type: "care_checkup_reminder",
+        refId: scooty.id,
+        dueDate,
+        ctx,
       });
     }
   }
@@ -417,7 +460,7 @@ export function runDailyMaintenance(
     if (r.status === "pending") {
       if (r.type === "booking_link") {
         stale = true;
-      } else if (r.type === "birthday_wish") {
+      } else if (r.type === "birthday_wish" || CARE_TYPES.includes(r.type)) {
         stale = !expectedKeys.has(reminderKey(r));
       } else if (r.ref_id && SERVICE_COMPLETED_TYPES.includes(r.type)) {
         const svc = serviceById.get(r.ref_id);
@@ -453,6 +496,7 @@ export function runDailyMaintenance(
       .filter((r) => SERVICE_COMPLETED_TYPES.includes(r.type))
       .map((r) => `${r.ref_id ?? ""}|${r.due_date}`)
   );
+  const careHandled = new Set<string>();
   const existingActivityIds = new Set(working.activity.map((a) => a.id));
   const dedupedActivity = addedActivity.filter((a) => !existingActivityIds.has(a.id));
 
@@ -465,12 +509,32 @@ export function runDailyMaintenance(
     if (exp.dueDate < earliest) continue;
     const customer = customers.get(exp.customerId);
     if (!customer) continue;
+    if (exp.type === "care_checkup_reminder") {
+      // Rolling schedule: only the next check-up exists at a time, never two for the same cycle.
+      const slot = `${exp.type}|${exp.refId}`;
+      if (careHandled.has(slot)) continue;
+      careHandled.add(slot);
+      const nearExisting = kept.some(
+        (r) =>
+          r.type === exp.type &&
+          r.ref_id === exp.refId &&
+          Math.abs(daysBetween(r.due_date, exp.dueDate)) < CARE_CHECKUP_MIN_GAP_DAYS
+      );
+      if (nearExisting) continue;
+    }
     const key = reminderKey({ type: exp.type, ref_id: exp.refId, due_date: exp.dueDate });
     if (existing.has(key)) continue;
     if (SERVICE_COMPLETED_TYPES.includes(exp.type)) {
       const slot = `${exp.refId}|${exp.dueDate}`;
       if (completionSlots.has(slot)) continue;
       completionSlots.add(slot);
+    }
+    if (exp.type === "free_services_complete") {
+      const slot = `${exp.type}|${exp.refId}`;
+      if (kept.some((r) => r.type === exp.type && r.ref_id === exp.refId) || careHandled.has(slot)) {
+        continue;
+      }
+      careHandled.add(slot);
     }
     existing.add(key);
     addedReminders.push({

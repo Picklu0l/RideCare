@@ -49,7 +49,7 @@ const emojiCount = (t: string) => (t.match(/\p{Extended_Pictographic}/gu) ?? [])
 const tokens = (t: string) => [...t.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
 
 test("U. Every built-in template is bilingual, warm, and has 1 to 3 emojis per language block", () => {
-  assert.equal(DEFAULT_TEMPLATES.length, 14);
+  assert.equal(DEFAULT_TEMPLATES.length, 16);
   for (const t of DEFAULT_TEMPLATES) {
     const rendered = renderBilingualMessage(TEMPLATES, t.type as ReminderType, ctx());
     const { en, bn } = splitBilingualMessage(rendered);

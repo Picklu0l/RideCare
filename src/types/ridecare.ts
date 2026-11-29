@@ -17,7 +17,9 @@ export type ReminderType =
   | "birthday_wish"
   | "festival_wish"
   | "service_completed"
-  | "service_completed_final";
+  | "service_completed_final"
+  | "free_services_complete"
+  | "care_checkup_reminder";
 
 export interface Customer {
   id: string;

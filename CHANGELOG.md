@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.2.1
+
+Care advice after the free services, and a 4-monthly care check-up reminder.
+
+- When all 3 free services of a scooty are done (paid and void services do not count), one polite bilingual care message is created, due 3 days after the last free service. It thanks the customer and advises regular technician check-ups for battery health and a trouble-free ride.
+- From the last free service date, a bilingual care check-up reminder is scheduled every 4 months (month-end safe). One reminder exists at a time; the next appears after the current one is sent or skipped.
+- Both go through WhatsApp, SMS and email like other reminders and stay in "To send" until Mark sent or Skip. Never duplicated, never created for customers with fewer than 3 free services done, sent history and edited templates are untouched.
+- Migration 013 adds the two templates (additive, `ON CONFLICT DO NOTHING`).
+
 ## 1.2.0
 
 Reliability, scale, navigation polish, accessibility, and performance release.

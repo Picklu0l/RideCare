@@ -233,11 +233,11 @@ test("AL: generated VAPID keys produce a valid encrypted Web Push request", () =
   assert.ok(Buffer.isBuffer(details.body) && details.body.length > payload.length);
 });
 
-test("AM: version is 1.2.0 everywhere and the service worker cache follows it", () => {
+test("AM: version is 1.2.1 everywhere and the service worker cache follows it", () => {
   const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
   const sw = fs.readFileSync("public/sw.js", "utf8");
   const changelog = fs.readFileSync("CHANGELOG.md", "utf8");
-  assert.equal(APP_VERSION, "1.2.0");
+  assert.equal(APP_VERSION, "1.2.1");
   assert.equal(pkg.version, APP_VERSION);
   assert.match(sw, new RegExp(`const VERSION = "${APP_VERSION.replace(/\./g, "\\.")}"`));
   assert.match(sw, /ridecare-shell-v\$\{VERSION\}/);

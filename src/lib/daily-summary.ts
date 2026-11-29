@@ -16,6 +16,8 @@ const GROUP_BY_TYPE: Partial<Record<ReminderType, "service" | "emi" | "wish">> =
   service_void: "service",
   service_completed: "service",
   service_completed_final: "service",
+  free_services_complete: "service",
+  care_checkup_reminder: "service",
   emi_reminder: "emi",
   birthday_wish: "wish",
   festival_wish: "wish",
