@@ -1,6 +1,6 @@
 "use client";
 
-import React, { Suspense, memo, useMemo, useState } from "react";
+import React, { Suspense, memo, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
@@ -45,6 +45,7 @@ import {
   buildWhatsAppUrl,
   cn,
   daysBetween,
+  estimateSms,
   parseISODate,
 } from "@/lib/utils";
 import type { Customer, Loan, Reminder, Scooty } from "@/types/ridecare";
@@ -154,6 +155,9 @@ function ReminderRowImpl({
   const { en, bn } = splitBilingualMessage(rem.message_text);
   const settled = rem.status !== "pending";
   const used = usedChannels(rem);
+  const smsEstimate = estimateSms(
+    editing ? joinBilingualMessage(draftEn, draftBn) : rem.message_text
+  );
 
   return (
     <div
@@ -226,13 +230,18 @@ function ReminderRowImpl({
                 />
               </div>
             </div>
-            <div className="flex items-center justify-end gap-2">
-              <Button size="sm" variant="ghost" onClick={onCancelEdit}>
-                Cancel
-              </Button>
-              <Button size="sm" onClick={onSaveEdit}>
-                Save text
-              </Button>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[11px] font-medium text-muted">
+                SMS estimate: {smsEstimate.parts} part{smsEstimate.parts === 1 ? "" : "s"} ({smsEstimate.encoding}, {smsEstimate.units} chars)
+              </span>
+              <div className="flex items-center gap-2">
+                <Button size="sm" variant="ghost" onClick={onCancelEdit}>
+                  Cancel
+                </Button>
+                <Button size="sm" onClick={onSaveEdit}>
+                  Save text
+                </Button>
+              </div>
             </div>
           </div>
         ) : (
@@ -256,6 +265,11 @@ function ReminderRowImpl({
               </div>
             )}
           </div>
+        )}
+        {!editing && smsEstimate.parts > 2 && (
+          <p className="mt-1.5 text-[11px] font-medium text-muted">
+            Long SMS: {smsEstimate.parts} {smsEstimate.encoding} parts ({smsEstimate.units} chars) — WhatsApp or Email works better for long messages.
+          </p>
         )}
       </div>
 
@@ -384,6 +398,11 @@ function MessagesContent() {
   const [stepperIdx, setStepperIdx] = useState(0);
   const [stepperSentCount, setStepperSentCount] = useState(0);
   const [stepperEmailing, setStepperEmailing] = useState(false);
+  const [stepperBusy, setStepperBusy] = useState(false);
+  const [stepperEditing, setStepperEditing] = useState(false);
+  const [stepperDraftEn, setStepperDraftEn] = useState("");
+  const [stepperDraftBn, setStepperDraftBn] = useState("");
+  const scrolledHighlightRef = useRef<string | null>(null);
 
   // Festival Wish Scheduler state
   const [festivalOpen, setFestivalOpen] = useState(false);
@@ -418,6 +437,15 @@ function MessagesContent() {
       : "send"
     : "send";
   const tab = tabChoice ?? autoTab;
+
+  useEffect(() => {
+    if (!highlightId || loading) return;
+    if (scrolledHighlightRef.current === highlightId) return;
+    const el = document.getElementById(`reminder-${highlightId}`);
+    if (!el) return;
+    scrolledHighlightRef.current = highlightId;
+    el.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [highlightId, loading, tab]);
 
   const buckets = useMemo(
     () =>
@@ -503,6 +531,8 @@ function MessagesContent() {
     setStepperQueueIds(ids);
     setStepperIdx(0);
     setStepperSentCount(0);
+    setStepperEditing(false);
+    setStepperBusy(false);
     setStepperOpen(true);
   };
 
@@ -516,6 +546,7 @@ function MessagesContent() {
     : undefined;
 
   const advanceStepper = () => {
+    setStepperEditing(false);
     setStepperIdx((i) => Math.min(i + 1, stepperQueueIds.length));
   };
 
@@ -729,8 +760,18 @@ function MessagesContent() {
 
                         {combined && customer && (
                           <div className="space-y-3 border-b border-line bg-brand-soft/40 px-4 py-4 sm:px-5">
-                            <div className="text-[11px] font-bold uppercase tracking-wider text-brand">
-                              One combined message ({pending.length} reminders)
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="text-[11px] font-bold uppercase tracking-wider text-brand">
+                                One combined message ({pending.length} reminders)
+                              </div>
+                              {(() => {
+                                const sms = estimateSms(combinedText);
+                                return sms.parts > 2 ? (
+                                  <span className="text-[11px] font-medium text-muted">
+                                    SMS: {sms.parts} {sms.encoding} parts ({sms.units} chars)
+                                  </span>
+                                ) : null;
+                              })()}
                             </div>
                             <div className="grid grid-cols-1 overflow-hidden rounded-2xl bg-surface ring-1 ring-inset ring-line lg:grid-cols-2">
                               <div className="p-4">
@@ -915,7 +956,24 @@ function MessagesContent() {
                         </div>
                       </div>
                     </div>
-                    <Badge variant={meta.tone}>{meta.label}</Badge>
+                    <div className="flex items-center gap-1.5">
+                      <Badge variant={meta.tone}>{meta.label}</Badge>
+                      {!stepperEditing && (
+                        <button
+                          type="button"
+                          title="Edit message"
+                          aria-label="Edit message"
+                          onClick={() => {
+                            setStepperDraftEn(en);
+                            setStepperDraftBn(bn);
+                            setStepperEditing(true);
+                          }}
+                          className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-muted hover:bg-ink/5 hover:text-ink"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
                   </div>
 
                   {usedChannels(activeStepperRem).length > 0 && (
@@ -932,24 +990,79 @@ function MessagesContent() {
                     </div>
                   )}
 
-                  <div className="max-h-60 space-y-3 overflow-y-auto rounded-2xl bg-surface-2 p-4 ring-1 ring-inset ring-line">
-                    <div>
-                      <div className="mb-1 text-[10px] font-bold uppercase tracking-[0.14em] text-faint">
-                        English
+                  {stepperEditing ? (
+                    <div className="space-y-2.5 rounded-2xl bg-surface-2 p-3.5 ring-1 ring-inset ring-line">
+                      <div>
+                        <Label htmlFor="stepper-edit-en">English</Label>
+                        <Textarea
+                          id="stepper-edit-en"
+                          rows={3}
+                          value={stepperDraftEn}
+                          onChange={(e) => setStepperDraftEn(e.target.value)}
+                          className="text-sm leading-relaxed"
+                        />
                       </div>
-                      <p className="whitespace-pre-line text-[13px] leading-relaxed text-ink">
-                        {en}
-                      </p>
+                      <div>
+                        <Label htmlFor="stepper-edit-bn">বাংলা</Label>
+                        <Textarea
+                          id="stepper-edit-bn"
+                          rows={3}
+                          value={stepperDraftBn}
+                          onChange={(e) => setStepperDraftBn(e.target.value)}
+                          className="bn-text text-sm leading-relaxed"
+                        />
+                      </div>
+                      <div className="flex items-center justify-end gap-2">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          disabled={stepperBusy}
+                          onClick={() => setStepperEditing(false)}
+                        >
+                          Cancel
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          disabled={stepperBusy}
+                          onClick={async () => {
+                            setStepperBusy(true);
+                            try {
+                              await updateReminderText(
+                                activeStepperRem.id,
+                                joinBilingualMessage(stepperDraftEn, stepperDraftBn)
+                              );
+                              setStepperEditing(false);
+                            } finally {
+                              setStepperBusy(false);
+                            }
+                          }}
+                        >
+                          {stepperBusy ? "Saving…" : "Save text"}
+                        </Button>
+                      </div>
                     </div>
-                    {bn && (
-                      <div className="border-t border-line pt-3">
+                  ) : (
+                    <div className="max-h-60 space-y-3 overflow-y-auto rounded-2xl bg-surface-2 p-4 ring-1 ring-inset ring-line">
+                      <div>
                         <div className="mb-1 text-[10px] font-bold uppercase tracking-[0.14em] text-faint">
-                          বাংলা
+                          English
                         </div>
-                        <p className="bn-text whitespace-pre-line text-[13px] text-ink">{bn}</p>
+                        <p className="whitespace-pre-line text-[13px] leading-relaxed text-ink">
+                          {en}
+                        </p>
                       </div>
-                    )}
-                  </div>
+                      {bn && (
+                        <div className="border-t border-line pt-3">
+                          <div className="mb-1 text-[10px] font-bold uppercase tracking-[0.14em] text-faint">
+                            বাংলা
+                          </div>
+                          <p className="bn-text whitespace-pre-line text-[13px] text-ink">{bn}</p>
+                        </div>
+                      )}
+                    </div>
+                  )}
 
                   <div className="flex flex-wrap items-center gap-2">
                     <a
@@ -997,13 +1110,22 @@ function MessagesContent() {
                         type="button"
                         size="sm"
                         variant="ghost"
-                        disabled={stepperIdx === 0}
-                        onClick={() => setStepperIdx((i) => Math.max(0, i - 1))}
+                        disabled={stepperIdx === 0 || stepperBusy}
+                        onClick={() => {
+                          setStepperEditing(false);
+                          setStepperIdx((i) => Math.max(0, i - 1));
+                        }}
                       >
                         <ChevronLeft className="h-4 w-4" />
                         Prev
                       </Button>
-                      <Button type="button" size="sm" variant="ghost" onClick={advanceStepper}>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        disabled={stepperBusy}
+                        onClick={advanceStepper}
+                      >
                         Next
                         <ChevronRight className="h-4 w-4" />
                       </Button>
@@ -1013,9 +1135,15 @@ function MessagesContent() {
                         type="button"
                         size="sm"
                         variant="ghost"
+                        disabled={stepperBusy || stepperEditing}
                         onClick={async () => {
-                          await markRemindersStatus([activeStepperRem.id], "skipped", null);
-                          advanceStepper();
+                          setStepperBusy(true);
+                          try {
+                            await markRemindersStatus([activeStepperRem.id], "skipped", null);
+                            advanceStepper();
+                          } finally {
+                            setStepperBusy(false);
+                          }
                         }}
                       >
                         <SkipForward className="h-4 w-4" />
@@ -1024,18 +1152,24 @@ function MessagesContent() {
                       <Button
                         type="button"
                         size="sm"
+                        disabled={stepperBusy || stepperEditing}
                         onClick={async () => {
-                          await markRemindersStatus(
-                            [activeStepperRem.id],
-                            "sent",
-                            null
-                          );
-                          setStepperSentCount((c) => c + 1);
-                          advanceStepper();
+                          setStepperBusy(true);
+                          try {
+                            await markRemindersStatus(
+                              [activeStepperRem.id],
+                              "sent",
+                              null
+                            );
+                            setStepperSentCount((c) => c + 1);
+                            advanceStepper();
+                          } finally {
+                            setStepperBusy(false);
+                          }
                         }}
                       >
                         <Check className="h-4 w-4" />
-                        Mark sent & next
+                        {stepperBusy ? "Saving…" : "Mark sent & next"}
                       </Button>
                     </div>
                   </div>
