@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { AlertTriangle, CheckCircle2, Download, FileJson, FileSpreadsheet, Globe, Save, Smartphone } from "lucide-react";
+import { AlertTriangle, Bell, CheckCircle2, Download, FileJson, FileSpreadsheet, Globe, Save, Smartphone } from "lucide-react";
 import { useRideCare } from "@/components/ridecare-provider";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -9,6 +9,8 @@ import { Button } from "@/components/ui/button";
 import { Input, Label, Textarea } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { PageHeader } from "@/components/ui/page";
+import { DailyCheckinSettings } from "@/components/daily-checkin-settings";
+import { APP_VERSION } from "@/lib/version";
 import { getReminderMeta, renderBilingualMessage, splitBilingualMessage } from "@/lib/templates";
 import {
   buildCustomersCsv,
@@ -28,6 +30,7 @@ type SettingsPatch = Partial<
     | "sender_email"
     | "google_review_link"
     | "booking_link"
+    | "daily_email_fallback"
   >
 >;
 
@@ -252,6 +255,14 @@ export default function SettingsPage() {
       </Section>
 
       <Section
+        icon={<Bell className="h-5 w-5" />}
+        title="Daily check-in"
+        description="A morning nudge on your phone so nothing due gets missed."
+      >
+        <DailyCheckinSettings />
+      </Section>
+
+      <Section
         icon={<Download className="h-5 w-5" />}
         title="Data export & backup"
         description="Download spreadsheets for Excel / Google Sheets or a full JSON backup anytime."
@@ -463,6 +474,10 @@ export default function SettingsPage() {
           })}
         </div>
       </Section>
+
+      <p className="pb-2 text-center text-xs font-semibold text-faint" data-app-version>
+        RideCare v{APP_VERSION}
+      </p>
     </div>
   );
 }

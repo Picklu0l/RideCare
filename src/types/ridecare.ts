@@ -121,6 +121,8 @@ export interface AppSettings {
   sender_email: string;
   google_review_link: string;
   booking_link: string;
+  // When push cannot reach any device, email the daily summary to the owner instead.
+  daily_email_fallback?: boolean;
   updated_at: string;
 }
 

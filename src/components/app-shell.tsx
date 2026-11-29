@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { usePathname, useRouter } from "next/navigation";
 import {
   BarChart3,
@@ -18,7 +19,6 @@ import {
   X,
 } from "lucide-react";
 import { clearOfflineCache, useRideCare } from "@/components/ridecare-provider";
-import { AddDeliveryDialog } from "@/components/add-delivery-dialog";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
@@ -58,6 +58,11 @@ function formatSyncTime(iso: string | null): string {
   }
 }
 
+const loadAddDeliveryDialog = () =>
+  import("@/components/add-delivery-dialog").then((m) => m.AddDeliveryDialog);
+
+const AddDeliveryDialog = dynamic(loadAddDeliveryDialog, { ssr: false });
+
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
@@ -71,6 +76,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     toasts,
     dismissToast,
     openAddDelivery,
+    addDeliveryOpen,
   } = useRideCare();
 
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
@@ -92,7 +98,27 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       setInstallPrompt(e as BeforeInstallPromptEvent);
     };
     window.addEventListener("beforeinstallprompt", handleBeforeInstall);
-    return () => window.removeEventListener("beforeinstallprompt", handleBeforeInstall);
+    const handleWorkerMessage = (event: MessageEvent) => {
+      if (event.data?.type === "auth-required") router.replace("/login");
+    };
+    navigator.serviceWorker?.addEventListener("message", handleWorkerMessage);
+    return () => {
+      window.removeEventListener("beforeinstallprompt", handleBeforeInstall);
+      navigator.serviceWorker?.removeEventListener("message", handleWorkerMessage);
+    };
+  }, [router]);
+
+  useEffect(() => {
+    const warm = () => {
+      void loadAddDeliveryDialog();
+      void import("@/lib/push-client").then((m) => m.resyncPush());
+    };
+    if (typeof window.requestIdleCallback === "function") {
+      const handle = window.requestIdleCallback(warm, { timeout: 4000 });
+      return () => window.cancelIdleCallback(handle);
+    }
+    const timer = window.setTimeout(warm, 2500);
+    return () => window.clearTimeout(timer);
   }, []);
 
   const pendingMessagesCount = useMemo(
@@ -372,7 +398,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         })}
       </nav>
 
-      <AddDeliveryDialog />
+      {addDeliveryOpen && <AddDeliveryDialog />}
 
       {toasts.length > 0 && (
         <div className="no-print pointer-events-none fixed right-3 top-[calc(4.5rem+env(safe-area-inset-top))] z-50 flex w-[calc(100%-24px)] max-w-sm flex-col gap-2 md:bottom-6 md:right-6 md:top-auto print:hidden">

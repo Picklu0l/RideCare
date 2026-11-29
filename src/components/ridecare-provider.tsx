@@ -139,7 +139,7 @@ interface RideCareContextValue {
   dismissToast: (id: string) => void;
   notify: (toast: Omit<ToastMessage, "id">) => void;
   addDelivery: (input: AddDeliveryInput) => Promise<{ customerId: string; scootyId: string }>;
-  runAutoCheck: () => Promise<void>;
+  runAutoCheck: () => Promise<boolean>;
   loadCustomerActivity: (customerId: string) => Promise<void>;
   updateCustomer: (
     id: string,
@@ -187,6 +187,7 @@ interface RideCareContextValue {
         | "sender_email"
         | "google_review_link"
         | "booking_link"
+        | "daily_email_fallback"
       >
     >
   ) => Promise<void>;
@@ -396,36 +397,60 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
     ch.close();
   }, [supabaseMode]);
 
-  const runAutoCheck = useCallback(async () => {
+  const runAutoCheck = useCallback(async (): Promise<boolean> => {
     const date = todayISO();
     lastCheckRef.current = date;
     setToday(date);
-    if (typeof navigator !== "undefined" && !navigator.onLine) return;
+    if (typeof navigator !== "undefined" && !navigator.onLine) return false;
     try {
-      await fetch("/api/cron/daily?scope=maintenance", { method: "POST" });
+      const res = await fetch("/api/cron/daily?scope=maintenance", { method: "POST" });
+      if (!res.ok) return false;
+      const body = (await res.json()) as {
+        voidedServicesCount?: number;
+        rolledLoansCount?: number;
+        generatedRemindersCount?: number;
+      };
+      return (
+        (body.voidedServicesCount ?? 0) > 0 ||
+        (body.rolledLoansCount ?? 0) > 0 ||
+        (body.generatedRemindersCount ?? 0) > 0
+      );
     } catch {
       // Auto-check is best effort; the next load or the daily cron retries.
+      return false;
     }
   }, []);
+
+  // Data first, maintenance in parallel: refetch only if maintenance actually changed something.
+  const loadAndMaintain = useCallback(async () => {
+    const maintenance = runAutoCheck();
+    await fetchDatabase();
+    if (await maintenance) await fetchDatabase();
+  }, [fetchDatabase, runAutoCheck]);
 
   // Online listener + initial load + focus refetch + debounced realtime sync
   useEffect(() => {
     const handleOnline = () => {
-      void Promise.resolve().then(async () => {
-        await runAutoCheck();
-        await fetchDatabase();
-      });
+      void loadAndMaintain();
     };
     window.addEventListener("online", handleOnline);
 
     void Promise.resolve().then(async () => {
-      await runAutoCheck();
-      await fetchDatabase();
+      if (supabaseMode && dbRef.current.customers.length === 0) {
+        const cached = readOfflineCache();
+        if (cached) {
+          setDb(cached.db);
+          setLastSyncedAt(cached.savedAt);
+          setLoading(false);
+        }
+      }
+      await loadAndMaintain();
     });
 
     const syncOnReturn = async () => {
       if (lastCheckRef.current !== todayISO()) {
-        await runAutoCheck();
+        await loadAndMaintain();
+        return;
       }
       await fetchDatabase();
     };
@@ -473,7 +498,7 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
       document.removeEventListener("visibilitychange", onVisibility);
       cleanupRealtime();
     };
-  }, [fetchDatabase, runAutoCheck, supabaseMode]);
+  }, [fetchDatabase, loadAndMaintain, supabaseMode]);
 
   const openAddDelivery = useCallback(() => {
     setAddDeliveryOpen(true);
@@ -1281,8 +1306,9 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
             : r
         ),
       };
+      let write: Promise<void>;
       if (!supabaseMode) {
-        await persistLocalDb(nextDb);
+        write = persistLocalDb(nextDb);
       } else {
         const idsByChannel = new Map<ReminderChannel, string[]>();
         for (const r of current.reminders) {
@@ -1290,7 +1316,7 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
           const key = channelFor(r);
           idsByChannel.set(key, [...(idsByChannel.get(key) ?? []), r.id]);
         }
-        await runSupabaseWrite(nextDb, async () => {
+        write = runSupabaseWrite(nextDb, async () => {
           const supabase = createSupabaseBrowserClient();
           for (const [ch, groupIds] of idsByChannel) {
             const { error } = await supabase
@@ -1301,6 +1327,7 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
           }
         });
       }
+      // The list already shows the change; confirm right away and let a failed save roll it back.
       const many = ids.length > 1 ? ` (${ids.length})` : "";
       notify({
         title:
@@ -1311,6 +1338,7 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
             : "Moved back to pending",
         variant: status === "sent" ? "success" : "default",
       });
+      await write;
     },
     [notify, persistLocalDb, runSupabaseWrite, supabaseMode]
   );
@@ -1549,6 +1577,8 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
           | "sender_email"
           | "google_review_link"
           | "booking_link"
+          | "daily_email_fallback"
+        | "daily_email_fallback"
         >
       >
     ) => {

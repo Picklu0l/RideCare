@@ -234,6 +234,7 @@ export default function CustomersPage() {
               <li key={customer.id}>
                 <Link
                   href={`/customers/${customer.id}`}
+                  prefetch={false}
                   className="group grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3.5 gap-y-2 px-4 py-4 transition-colors hover:bg-surface-2 sm:px-6 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1.3fr)_minmax(0,1.2fr)_minmax(0,1.1fr)_24px] lg:gap-5"
                 >
                   <div className="col-span-2 flex min-w-0 items-center gap-3.5 lg:col-span-1">

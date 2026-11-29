@@ -1,6 +1,6 @@
 "use client";
 
-import React, { Suspense, useMemo, useState } from "react";
+import React, { Suspense, memo, useMemo, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
@@ -132,7 +132,7 @@ interface RowProps {
   onStatus: (status: "sent" | "skipped" | "pending") => void;
 }
 
-function ReminderRow({
+function ReminderRowImpl({
   rem,
   customer,
   loan,
@@ -336,6 +336,21 @@ function ReminderRow({
     </div>
   );
 }
+
+/**
+ * Rows re-render only when their own data changes. The handler props are rebuilt on every page
+ * render but only close over this row's reminder and stable provider functions, so they are
+ * ignored here; the drafts matter only while this row is being edited.
+ */
+const ReminderRow = memo(ReminderRowImpl, (a, b) =>
+  a.rem === b.rem &&
+  a.customer === b.customer &&
+  a.loan === b.loan &&
+  a.highlighted === b.highlighted &&
+  a.editing === b.editing &&
+  a.emailing === b.emailing &&
+  (!a.editing || (a.draftEn === b.draftEn && a.draftBn === b.draftBn))
+);
 
 function MessagesContent() {
   const searchParams = useSearchParams();

@@ -8,6 +8,8 @@ import { runDailyMaintenance } from "@/lib/schedule";
 import { createRideCareTransporter, isGmailConfigured, sendRideCareEmail } from "@/lib/mailer";
 import { emailSubjectFor } from "@/lib/templates";
 import { channelLog, isDueForAutoEmail, withChannelUsed } from "@/lib/reminder-channels";
+import { runDailyCheckin, type CheckinResult } from "@/lib/daily-checkin";
+import { createDemoPushStore, createSupabasePushStore, type PushStore } from "@/lib/push-store";
 import { todayISO } from "@/lib/utils";
 import type {
   AppSettings,
@@ -64,6 +66,40 @@ async function isAuthorized(request: NextRequest, allowOwnerSession: boolean): P
     return await verifyRideCareOwner(supabase);
   } catch {
     return false;
+  }
+}
+
+async function runCheckinSafely(params: {
+  store: PushStore;
+  reminders: Reminder[];
+  settings: AppSettings;
+  today: string;
+  origin: string;
+  gmailReady: boolean;
+}): Promise<CheckinResult | { error: string }> {
+  const ownerEmail = params.settings.sender_email || process.env.GMAIL_USER?.trim() || "";
+  try {
+    return await runDailyCheckin({
+      store: params.store,
+      reminders: params.reminders,
+      today: params.today,
+      origin: params.origin,
+      emailFallbackEnabled: Boolean(params.settings.daily_email_fallback),
+      sendEmail:
+        params.gmailReady && ownerEmail
+          ? async ({ subject, text }) => {
+              const sent = await sendRideCareEmail({
+                to: ownerEmail,
+                subject,
+                messageText: text,
+                businessName: params.settings.business_name,
+              });
+              return sent.delivered;
+            }
+          : undefined,
+    });
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : "check-in failed" };
   }
 }
 
@@ -242,6 +278,15 @@ async function handleCron(request: NextRequest, allowOwnerSession: boolean) {
         transporter?.close();
       }
 
+      const checkin = await runCheckinSafely({
+        store: createSupabasePushStore(admin),
+        reminders: nextDb.reminders,
+        settings,
+        today,
+        origin: request.nextUrl.origin,
+        gmailReady,
+      });
+
       return NextResponse.json({
         ok: true,
         mode: "supabase",
@@ -254,6 +299,7 @@ async function handleCron(request: NextRequest, allowOwnerSession: boolean) {
         emailsSkippedNoAddress,
         stoppedEarlyForBudget,
         emailErrors,
+        checkin,
       });
     } catch (err) {
       return NextResponse.json(
@@ -340,6 +386,15 @@ async function handleCron(request: NextRequest, allowOwnerSession: boolean) {
 
   writeLocalDb(updated);
 
+  const checkin = await runCheckinSafely({
+    store: createDemoPushStore(),
+    reminders: updated.reminders,
+    settings: updated.settings,
+    today,
+    origin: request.nextUrl.origin,
+    gmailReady,
+  });
+
   return NextResponse.json({
     ok: true,
     mode: "demo",
@@ -351,6 +406,7 @@ async function handleCron(request: NextRequest, allowOwnerSession: boolean) {
     emailsSent,
     emailsSkippedNoAddress,
     emailErrors,
+    checkin,
   });
 }
 
