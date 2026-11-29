@@ -74,6 +74,14 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: "Reminder not found" }, { status: 404 });
       }
 
+      const customerIds = new Set(rows.map((r) => r.customer_id));
+      if (customerIds.size > 1) {
+        return NextResponse.json(
+          { error: "All reminders in one email must belong to the same customer." },
+          { status: 400 }
+        );
+      }
+
       const first = rows[0];
       const cust = first.customers as { name?: string; email?: string | null } | null;
       const recipient = cust?.email || undefined;
@@ -101,17 +109,21 @@ export async function POST(request: NextRequest) {
       });
 
       const nowIso = new Date().toISOString();
-      for (const row of rows) {
-        const update: Record<string, unknown> = {
-          channel_log: { ...(row.channel_log ?? {}), email: nowIso },
-        };
-        if (rows.length === 1) update.message_text = messageText;
-        const { error: updErr } = await supabase
+      const { error: mergeErr } = await supabase.rpc("merge_reminder_channel_log", {
+        p_ids: rows.map((r) => r.id),
+        p_channel: "email",
+        p_used_at: nowIso,
+      });
+      if (mergeErr) {
+        return NextResponse.json({ error: mergeErr.message }, { status: 500 });
+      }
+      if (rows.length === 1 && messageText !== first.message_text) {
+        const { error: msgErr } = await supabase
           .from("reminders")
-          .update(update)
-          .eq("id", row.id);
-        if (updErr) {
-          return NextResponse.json({ error: updErr.message }, { status: 500 });
+          .update({ message_text: messageText })
+          .eq("id", first.id);
+        if (msgErr) {
+          return NextResponse.json({ error: msgErr.message }, { status: 500 });
         }
       }
 
@@ -133,6 +145,12 @@ export async function POST(request: NextRequest) {
     const targets = db.reminders.filter((r) => ids.includes(r.id));
     if (targets.length === 0) {
       return NextResponse.json({ error: "Reminder not found" }, { status: 404 });
+    }
+    if (new Set(targets.map((r) => r.customer_id)).size > 1) {
+      return NextResponse.json(
+        { error: "All reminders in one email must belong to the same customer." },
+        { status: 400 }
+      );
     }
 
     const first = targets[0];

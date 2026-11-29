@@ -34,7 +34,7 @@ function SectionTitle({ icon, children }: { icon: React.ReactNode; children: Rea
 
 function AddDeliveryForm({ onClose }: { onClose: () => void }) {
   const router = useRouter();
-  const { db, today, addDelivery, notify } = useRideCare();
+  const { db, today, addDelivery, notify, mode, isOffline } = useRideCare();
 
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
@@ -90,11 +90,13 @@ function AddDeliveryForm({ onClose }: { onClose: () => void }) {
       onClose();
       router.push(`/customers/${customerId}`);
     } catch (err) {
-      notify({
-        title: "Could not save delivery",
-        description: err instanceof Error ? err.message : "Please try again.",
-        variant: "error",
-      });
+      if (mode !== "supabase") {
+        notify({
+          title: "Could not save delivery",
+          description: err instanceof Error ? err.message : "Please try again.",
+          variant: "error",
+        });
+      }
     } finally {
       setSubmitting(false);
     }
@@ -256,8 +258,8 @@ function AddDeliveryForm({ onClose }: { onClose: () => void }) {
         <Button type="button" variant="ghost" onClick={onClose}>
           Cancel
         </Button>
-        <Button type="submit" size="lg" disabled={submitting}>
-          {submitting ? "Saving…" : "Save delivery"}
+        <Button type="submit" size="lg" disabled={submitting || (mode === "supabase" && isOffline)}>
+          {submitting ? "Saving…" : mode === "supabase" && isOffline ? "Offline" : "Save delivery"}
         </Button>
       </div>
     </form>

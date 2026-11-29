@@ -8,7 +8,7 @@ import { readLocalDb, writeLocalDb } from "@/lib/local-db";
 import { runDailyMaintenance } from "@/lib/schedule";
 import { createRideCareTransporter, isGmailConfigured, sendRideCareEmail } from "@/lib/mailer";
 import { emailSubjectFor } from "@/lib/templates";
-import { channelLog, isDueForAutoEmail, withChannelUsed } from "@/lib/reminder-channels";
+import { isDueForAutoEmail, withChannelUsed } from "@/lib/reminder-channels";
 import { runDailyCheckin, type CheckinResult } from "@/lib/daily-checkin";
 import { createDemoPushStore, createSupabasePushStore, type PushStore } from "@/lib/push-store";
 import { effectiveSenderEmail, todayISO } from "@/lib/utils";
@@ -273,12 +273,11 @@ async function handleCron(request: NextRequest, allowOwnerSession: boolean) {
               replyTo: effectiveSenderEmail(settings.sender_email) || undefined,
               transporter,
             });
-            const { error: updErr } = await admin
-              .from("reminders")
-              .update({
-                channel_log: { ...channelLog(rem), email: new Date().toISOString() },
-              })
-              .eq("id", rem.id);
+            const { error: updErr } = await admin.rpc("merge_reminder_channel_log", {
+              p_ids: [rem.id],
+              p_channel: "email",
+              p_used_at: new Date().toISOString(),
+            });
             if (updErr) throw new Error(updErr.message);
             emailsSent += 1;
           } catch (e) {

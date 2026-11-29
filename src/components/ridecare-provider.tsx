@@ -601,19 +601,30 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  const writeQueueRef = useRef<Promise<void>>(Promise.resolve());
+
   const runSupabaseWrite = useCallback(
-    async (nextDb: RideCareDatabase, writeFn: () => Promise<void>) => {
-      const previous = dbRef.current;
-      setDb(nextDb);
-      try {
-        await writeFn();
-        setLastSyncedAt(writeOfflineCache(nextDb));
-      } catch (err) {
-        setDb(previous);
-        const msg = err instanceof Error ? err.message : "Could not save changes. Please retry.";
-        notify({ title: "Save failed", description: msg, variant: "error" });
-        throw err;
+    (nextDb: RideCareDatabase, writeFn: () => Promise<void>) => {
+      if (getOfflineSnapshot()) {
+        const msg = "You're offline. Reconnect to save changes.";
+        notify({ title: "Offline", description: msg, variant: "error" });
+        return Promise.reject(new Error(msg));
       }
+      const run = writeQueueRef.current.then(async () => {
+        const previous = dbRef.current;
+        setDb(nextDb);
+        try {
+          await writeFn();
+          setLastSyncedAt(writeOfflineCache(nextDb));
+        } catch (err) {
+          setDb(previous);
+          const msg = err instanceof Error ? err.message : "Could not save changes. Please retry.";
+          notify({ title: "Save failed", description: msg, variant: "error" });
+          throw err;
+        }
+      });
+      writeQueueRef.current = run.catch(() => undefined);
+      return run;
     },
     [notify]
   );
@@ -1373,7 +1384,7 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
           }
         });
       }
-      // The list already shows the change; confirm right away and let a failed save roll it back.
+      await write;
       const many = ids.length > 1 ? ` (${ids.length})` : "";
       notify({
         title:
@@ -1384,7 +1395,6 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
             : "Moved back to pending",
         variant: status === "sent" ? "success" : "default",
       });
-      await write;
     },
     [notify, persistLocalDb, runSupabaseWrite, supabaseMode]
   );
@@ -1414,13 +1424,12 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
       } else {
         await runSupabaseWrite(nextDb, async () => {
           const supabase = createSupabaseBrowserClient();
-          for (const r of touched) {
-            const { error } = await supabase
-              .from("reminders")
-              .update({ channel_log: r.channel_log })
-              .eq("id", r.id);
-            if (error) throw error;
-          }
+          const { error } = await supabase.rpc("merge_reminder_channel_log", {
+            p_ids: touched.map((r) => r.id),
+            p_channel: channel,
+            p_used_at: openedAt,
+          });
+          if (error) throw error;
         });
       }
     },
