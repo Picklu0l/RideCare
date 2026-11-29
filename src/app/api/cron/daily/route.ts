@@ -7,7 +7,7 @@ import { fetchAllPages } from "@/lib/supabase/paginate";
 import { readLocalDb, writeLocalDb } from "@/lib/local-db";
 import { runDailyMaintenance } from "@/lib/schedule";
 import { createRideCareTransporter, isGmailConfigured, sendRideCareEmail } from "@/lib/mailer";
-import { emailSubjectFor } from "@/lib/templates";
+import { DEFAULT_TEMPLATES, emailSubjectFor, mergeDefaultTemplates } from "@/lib/templates";
 import { isDueForAutoEmail, withChannelUsed } from "@/lib/reminder-channels";
 import { runDailyCheckin, type CheckinResult } from "@/lib/daily-checkin";
 import { createDemoPushStore, createSupabasePushStore, type PushStore } from "@/lib/push-store";
@@ -55,7 +55,7 @@ async function isAuthorized(request: NextRequest, allowOwnerSession: boolean): P
   }
 
   if (!isSupabaseConfigured()) {
-    return true; // Local Demo Mode
+    return allowOwnerSession ? isSameOriginPost(request) : false;
   }
 
   if (!allowOwnerSession || !isSameOriginPost(request)) {
@@ -161,6 +161,12 @@ async function handleCron(request: NextRequest, allowOwnerSession: boolean) {
         updated_at: new Date().toISOString(),
       };
 
+      const nowIso = new Date().toISOString();
+      const mergedTemplates =
+        templates && templates.length > 0
+          ? mergeDefaultTemplates(templates as MessageTemplate[], nowIso)
+          : DEFAULT_TEMPLATES.map((t) => ({ ...t, updated_at: nowIso }));
+
       const snapshot: RideCareDatabase = {
         customers: (customers || []) as Customer[],
         scooties: (scooties || []) as Scooty[],
@@ -168,7 +174,7 @@ async function handleCron(request: NextRequest, allowOwnerSession: boolean) {
         loans: (loans || []) as Loan[],
         reminders: (reminders || []) as Reminder[],
         activity: [],
-        templates: (templates || []) as MessageTemplate[],
+        templates: mergedTemplates,
         settings,
       };
 
@@ -247,42 +253,58 @@ async function handleCron(request: NextRequest, allowOwnerSession: boolean) {
         (r) => isDueForAutoEmail(r, today)
       );
 
+      const emailQueue: Array<{ rem: Reminder; customer: Customer }> = [];
+      for (const rem of todaysPending) {
+        const customer = customerMap.get(rem.customer_id);
+        if (!customer?.email) {
+          emailsSkippedNoAddress += 1;
+          continue;
+        }
+        if (gmailReady && emailQueue.length < DAILY_EMAIL_CAP) {
+          emailQueue.push({ rem, customer });
+        }
+      }
+
       const transporter = gmailReady ? createRideCareTransporter() : null;
+      const emailedIds: string[] = [];
+      const BATCH_SIZE = 5;
+      const replyTo = effectiveSenderEmail(settings.sender_email) || undefined;
       try {
-        for (const rem of todaysPending) {
+        for (let i = 0; i < emailQueue.length; i += BATCH_SIZE) {
           if (Date.now() - startedAt > CRON_SOFT_TIME_BUDGET_MS) {
             stoppedEarlyForBudget = true;
             break;
           }
-          const customer = customerMap.get(rem.customer_id);
-          if (!customer?.email) {
-            emailsSkippedNoAddress += 1;
-            continue;
-          }
-          if (!gmailReady || emailsSent >= DAILY_EMAIL_CAP) {
-            continue;
-          }
-
-          try {
-            const subject = emailSubjectFor(rem.type, settings.business_name);
-            await sendRideCareEmail({
-              to: customer.email,
-              subject,
-              messageText: rem.message_text,
-              businessName: settings.business_name,
-              replyTo: effectiveSenderEmail(settings.sender_email) || undefined,
-              transporter,
-            });
-            const { error: updErr } = await admin.rpc("merge_reminder_channel_log", {
-              p_ids: [rem.id],
-              p_channel: "email",
-              p_used_at: new Date().toISOString(),
-            });
-            if (updErr) throw new Error(updErr.message);
-            emailsSent += 1;
-          } catch (e) {
-            emailErrors.push(`${customer.name}: ${e instanceof Error ? e.message : "send failed"}`);
-          }
+          const batch = emailQueue.slice(i, i + BATCH_SIZE);
+          await Promise.all(
+            batch.map(async ({ rem, customer }) => {
+              try {
+                const subject = emailSubjectFor(rem.type, settings.business_name);
+                await sendRideCareEmail({
+                  to: customer.email!,
+                  subject,
+                  messageText: rem.message_text,
+                  businessName: settings.business_name,
+                  replyTo,
+                  transporter,
+                });
+                emailedIds.push(rem.id);
+                emailsSent += 1;
+              } catch (e) {
+                emailErrors.push(
+                  `${customer.name}: ${e instanceof Error ? e.message : "send failed"}`
+                );
+              }
+            })
+          );
+        }
+        if (emailedIds.length > 0) {
+          const { error: updErr } = await admin.rpc("merge_reminder_channel_log", {
+            p_ids: emailedIds,
+            p_channel: "email",
+            p_used_at: new Date().toISOString(),
+          });
+          if (updErr) throw new Error(updErr.message);
         }
       } finally {
         transporter?.close();

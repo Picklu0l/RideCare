@@ -26,7 +26,7 @@ export function createRideCareTransporter(): Transporter | null {
     port: 465,
     secure: true,
     pool: true,
-    maxConnections: 3,
+    maxConnections: 5,
     maxMessages: 100,
     connectionTimeout: 10_000,
     greetingTimeout: 10_000,
