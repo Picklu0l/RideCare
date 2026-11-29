@@ -14,6 +14,7 @@ import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import {
   computeServiceState,
   generateScootyServices,
+  getGraceEndDate,
   runDailyMaintenance,
   type MaintenanceResult,
 } from "@/lib/schedule";
@@ -480,6 +481,13 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
         .in("id", result.voidedServiceIds);
       if (error) throw error;
     }
+    for (const svc of result.pulledServices) {
+      const { error } = await supabase
+        .from("services")
+        .update({ due_date: svc.due_date, km_triggered: svc.km_triggered })
+        .eq("id", svc.id);
+      if (error) throw error;
+    }
     for (const loan of result.rolledLoans) {
       const { error } = await supabase
         .from("loans")
@@ -673,14 +681,22 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
       const deliveryChanged =
         Boolean(patch.delivery_date) && patch.delivery_date !== target.delivery_date;
 
+      const todayStr = todayISO();
       const updatedServices = deliveryChanged
         ? current.services.map((svc) => {
-            if (svc.scooty_id !== scootyId || svc.status !== "pending" || svc.km_triggered) {
+            if (svc.scooty_id !== scootyId || svc.km_triggered) {
               return svc;
             }
+            if (svc.status !== "pending" && svc.status !== "void") {
+              return svc;
+            }
+            const nextDueDate = addMonthsSafe(updatedScooty.delivery_date, svc.number);
+            const withinGrace = todayStr <= getGraceEndDate(nextDueDate);
             return {
               ...svc,
-              due_date: addMonthsSafe(updatedScooty.delivery_date, svc.number),
+              due_date: nextDueDate,
+              status: withinGrace ? ("pending" as const) : svc.status,
+              charge: withinGrace ? 0 : svc.charge,
             };
           })
         : current.services;
@@ -690,7 +706,7 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
         scooties: current.scooties.map((s) => (s.id === scootyId ? updatedScooty : s)),
         services: updatedServices,
       };
-      const { db: nextDb, result } = runDailyMaintenance(candidate, todayISO());
+      const { db: nextDb, result } = runDailyMaintenance(candidate, todayStr);
 
       if (!supabaseMode) {
         await persistLocalDb(nextDb);
@@ -704,7 +720,7 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
               if (svc.scooty_id !== scootyId) continue;
               const { error: svErr } = await supabase
                 .from("services")
-                .update({ due_date: svc.due_date })
+                .update({ due_date: svc.due_date, status: svc.status, charge: svc.charge })
                 .eq("id", svc.id);
               if (svErr) throw svErr;
             }
@@ -914,9 +930,32 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
         )
         .map((r) => r.id);
 
+      // If reopening an earlier service while a later pending service was km-triggered,
+      // restore the later service's month-based date so two grace clocks don't run together.
+      const revertedLaterServices: ServiceRecord[] = [];
+      const nextServices = current.services.map((s) => {
+        if (s.id === serviceId) return updatedService;
+        if (
+          scooty &&
+          s.scooty_id === service.scooty_id &&
+          s.status === "pending" &&
+          s.km_triggered &&
+          s.number > service.number
+        ) {
+          const reverted: ServiceRecord = {
+            ...s,
+            due_date: addMonthsSafe(scooty.delivery_date, s.number),
+            km_triggered: false,
+          };
+          revertedLaterServices.push(reverted);
+          return reverted;
+        }
+        return s;
+      });
+
       const candidate: RideCareDatabase = {
         ...current,
-        services: current.services.map((s) => (s.id === serviceId ? updatedService : s)),
+        services: nextServices,
         reminders: current.reminders.filter((r) => !feedbackIds.includes(r.id)),
         activity: undoEntry ? [undoEntry, ...current.activity] : current.activity,
       };
@@ -937,6 +976,13 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
             })
             .eq("id", serviceId);
           if (error) throw error;
+          for (const rev of revertedLaterServices) {
+            const { error: revErr } = await supabase
+              .from("services")
+              .update({ due_date: rev.due_date, km_triggered: false })
+              .eq("id", rev.id);
+            if (revErr) throw revErr;
+          }
           if (feedbackIds.length > 0) {
             const { error: remErr } = await supabase
               .from("reminders")

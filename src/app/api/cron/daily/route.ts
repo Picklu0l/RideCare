@@ -133,6 +133,13 @@ async function handleCron(request: NextRequest, allowOwnerSession: boolean) {
           .in("id", result.voidedServiceIds);
         if (error) throw new Error(error.message);
       }
+      for (const svc of result.pulledServices) {
+        const { error } = await admin
+          .from("services")
+          .update({ due_date: svc.due_date, km_triggered: svc.km_triggered })
+          .eq("id", svc.id);
+        if (error) throw new Error(error.message);
+      }
       for (const loan of result.rolledLoans) {
         const { error } = await admin
           .from("loans")
@@ -265,9 +272,11 @@ async function handleCron(request: NextRequest, allowOwnerSession: boolean) {
   if (maintenanceOnly) {
     if (
       result.voidedServicesCount > 0 ||
+      result.pulledServices.length > 0 ||
       result.rolledLoansCount > 0 ||
       result.generatedRemindersCount > 0 ||
-      result.removedReminderIds.length > 0
+      result.removedReminderIds.length > 0 ||
+      result.addedActivity.length > 0
     ) {
       writeLocalDb(updated);
     }

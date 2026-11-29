@@ -252,7 +252,7 @@ function computeExpectedReminders(db: RideCareDatabase, today: string): Expected
   for (const customer of db.customers) {
     if (!customer.dob || customer.dob.length < 10) continue;
     const scooty = scootyByCustomer.get(customer.id);
-    for (const yr of [currentYear, currentYear + 1]) {
+    for (const yr of [currentYear - 1, currentYear, currentYear + 1]) {
       const bday = birthdayInYear(customer.dob, yr);
       if (bday >= birthdayWindowStart && bday <= birthdayWindowEnd) {
         out.push({
@@ -271,6 +271,11 @@ function computeExpectedReminders(db: RideCareDatabase, today: string): Expected
 
 export interface MaintenanceResult {
   voidedServiceIds: string[];
+  pulledServices: Array<{
+    id: string;
+    due_date: string;
+    km_triggered: boolean;
+  }>;
   rolledLoans: Array<{
     id: string;
     next_emi_date: string;
@@ -300,7 +305,8 @@ export function runDailyMaintenance(
   today: string
 ): { db: RideCareDatabase; result: MaintenanceResult } {
   const voidedServiceIds: string[] = [];
-  const services: ServiceRecord[] = db.services.map((svc) => {
+  const addedActivity: ActivityEntry[] = [];
+  let services: ServiceRecord[] = db.services.map((svc) => {
     if (svc.status === "pending" && today > getGraceEndDate(svc.due_date)) {
       voidedServiceIds.push(svc.id);
       return { ...svc, status: "void", charge: VOID_SERVICE_CHARGE };
@@ -308,8 +314,37 @@ export function runDailyMaintenance(
     return svc;
   });
 
+  // If an earlier service was completed while odometer already reached the next service's km_target,
+  // pull ONLY the earliest remaining pending service for that scooty to today.
+  const pulledServices: MaintenanceResult["pulledServices"] = [];
+  const pulledServiceMap = new Map<string, ServiceRecord>();
+  for (const scooty of db.scooties) {
+    const nextPending = services
+      .filter((s) => s.scooty_id === scooty.id && s.status === "pending")
+      .sort((a, b) => a.number - b.number)[0];
+    if (nextPending && scooty.last_km >= nextPending.km_target && nextPending.due_date > today) {
+      const pulled: ServiceRecord = { ...nextPending, due_date: today, km_triggered: true };
+      pulledServiceMap.set(nextPending.id, pulled);
+      pulledServices.push({ id: nextPending.id, due_date: today, km_triggered: true });
+      const entry = makeActivity(
+        {
+          customer_id: scooty.customer_id,
+          scooty_id: scooty.id,
+          kind: "service_due_km",
+          title: `Free service ${nextPending.number} is due now`,
+          detail: `${nextPending.km_target.toLocaleString("en-IN")} km reached before the month date.`,
+        },
+        `${today}T12:00:00.000Z`
+      );
+      entry.id = deterministicUuid(`service-due-km|${nextPending.id}`);
+      addedActivity.push(entry);
+    }
+  }
+  if (pulledServiceMap.size > 0) {
+    services = services.map((s) => pulledServiceMap.get(s.id) ?? s);
+  }
+
   const rolledLoans: MaintenanceResult["rolledLoans"] = [];
-  const addedActivity: ActivityEntry[] = [];
   const loans: Loan[] = db.loans.map((loan) => {
     if (loan.status === "active" && loan.next_emi_date < today) {
       const { loan: rolled, events } = rollLoanWithEvents(loan, today);
@@ -370,7 +405,7 @@ export function runDailyMaintenance(
             svc.status === "pending" &&
             (SERVICE_PENDING_TYPES.includes(r.type) || r.type === "service_void")
           ) {
-            const moved = r.due_date >= today && !expectedKeys.has(reminderKey(r));
+            const moved = !expectedKeys.has(reminderKey(r));
             const pulledEarly = svc.km_triggered === true && r.type === "service_reminder_7d";
             stale = moved || pulledEarly;
           }
@@ -430,6 +465,7 @@ export function runDailyMaintenance(
     },
     result: {
       voidedServiceIds,
+      pulledServices,
       rolledLoans,
       addedReminders,
       removedReminderIds,

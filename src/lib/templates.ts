@@ -168,7 +168,7 @@ function cleanMissingLinkPhrases(text: string, hasReview: boolean, hasBooking: b
       .replace(/\s*গুগলে আমাদের সার্ভিস সম্পর্কে রেটিং দিন:\s*$/g, " গুগলে আমাদের সার্ভিস সম্পর্কে রেটিং দিন।")
       .replace(/:\s*$/g, ".");
   }
-  return out.replace(/\s{2,}/g, " ").trim();
+  return out.replace(/[ \t]{2,}/g, " ").trim();
 }
 
 export function renderBilingualMessage(
