@@ -13,6 +13,11 @@ import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { fetchAllPages } from "@/lib/supabase/paginate";
 import {
+  clearOfflineSnapshot,
+  readOfflineSnapshot,
+  writeOfflineSnapshot,
+} from "@/lib/offline-cache";
+import {
   computeServiceState,
   generateScootyServices,
   getGraceEndDate,
@@ -61,8 +66,6 @@ export interface ToastMessage {
   variant?: "default" | "success" | "error";
 }
 
-const OFFLINE_CACHE_KEY = "ridecare:offline-snapshot:v1";
-
 function subscribeOnlineStatus(callback: () => void) {
   window.addEventListener("online", callback);
   window.addEventListener("offline", callback);
@@ -80,44 +83,16 @@ function getServerOfflineSnapshot() {
   return false;
 }
 
-interface OfflineSnapshot {
-  savedAt: string;
-  db: RideCareDatabase;
-}
-
 export function clearOfflineCache() {
-  if (typeof window === "undefined") return;
-  try {
-    window.localStorage.removeItem(OFFLINE_CACHE_KEY);
-  } catch {
-    // Ignore storage errors
-  }
+  void clearOfflineSnapshot();
 }
 
-function readOfflineCache(): OfflineSnapshot | null {
-  if (typeof window === "undefined") return null;
-  try {
-    const raw = window.localStorage.getItem(OFFLINE_CACHE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as OfflineSnapshot;
-    if (parsed?.db && Array.isArray(parsed.db.customers)) {
-      return parsed;
-    }
-  } catch {
-    // Ignore malformed cache
-  }
-  return null;
+function readOfflineCache() {
+  return readOfflineSnapshot();
 }
 
-function writeOfflineCache(db: RideCareDatabase): string {
-  const savedAt = new Date().toISOString();
-  if (typeof window === "undefined") return savedAt;
-  try {
-    window.localStorage.setItem(OFFLINE_CACHE_KEY, JSON.stringify({ savedAt, db }));
-  } catch {
-    // Ignore quota errors
-  }
-  return savedAt;
+function writeOfflineCache(db: RideCareDatabase): Promise<string> {
+  return writeOfflineSnapshot(db);
 }
 
 export interface ScheduleFestivalInput {
@@ -142,6 +117,7 @@ interface RideCareContextValue {
   addDelivery: (input: AddDeliveryInput) => Promise<{ customerId: string; scootyId: string }>;
   runAutoCheck: () => Promise<boolean>;
   loadCustomerActivity: (customerId: string) => Promise<void>;
+  loadAllActivity: () => Promise<ActivityEntry[]>;
   updateCustomer: (
     id: string,
     patch: Partial<Pick<Customer, "name" | "phone" | "email" | "address" | "notes" | "dob">>
@@ -271,7 +247,7 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
       }
 
       if (typeof navigator !== "undefined" && !navigator.onLine) {
-        const cached = readOfflineCache();
+        const cached = await readOfflineCache();
         if (cached && seq === fetchSeqRef.current) {
           setDb(cached.db);
           setUsingCachedData(true);
@@ -302,7 +278,6 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
         { data: services, error: svErr },
         { data: loans, error: lnErr },
         { data: reminders, error: remErr },
-        { data: activity, error: actErr },
         { data: templates, error: tplErr },
         { data: settingsRows, error: setErr },
       ] = await Promise.all([
@@ -346,12 +321,11 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
             .order("id", { ascending: true })
             .range(from, to)
         ),
-        supabase.from("activity_log").select("*").order("occurred_at", { ascending: false }).limit(2000),
         supabase.from("templates").select("*"),
         supabase.from("settings").select("*").limit(1),
       ]);
 
-      const anyErr = custErr || scErr || svErr || lnErr || remErr || actErr || tplErr || setErr;
+      const anyErr = custErr || scErr || svErr || lnErr || remErr || tplErr || setErr;
       if (anyErr) throw anyErr;
       if (seq !== fetchSeqRef.current) return;
 
@@ -362,7 +336,7 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
         services: (services || []) as ServiceRecord[],
         loans: (loans || []) as Loan[],
         reminders: (reminders || []) as Reminder[],
-        activity: (activity || []) as ActivityEntry[],
+        activity: dbRef.current.activity,
         templates:
           templates && templates.length > 0
             ? mergeDefaultTemplates(templates as MessageTemplate[], nowIso)
@@ -371,11 +345,11 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
       };
       setDb(loaded);
       setUsingCachedData(false);
-      setLastSyncedAt(writeOfflineCache(loaded));
+      setLastSyncedAt(await writeOfflineCache(loaded));
     } catch (err) {
       console.error("RideCare sync error:", err);
       if (supabaseMode) {
-        const cached = readOfflineCache();
+        const cached = await readOfflineCache();
         if (cached && dbRef.current.customers.length === 0) {
           setDb(cached.db);
           setUsingCachedData(true);
@@ -385,6 +359,22 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
     } finally {
       setLoading(false);
     }
+  }, [supabaseMode]);
+
+  const loadAllActivity = useCallback(async (): Promise<ActivityEntry[]> => {
+    if (!supabaseMode) return dbRef.current.activity;
+    const supabase = createSupabaseBrowserClient();
+    const { data, error } = await fetchAllPages<ActivityEntry>((from, to) =>
+      supabase
+        .from("activity_log")
+        .select("*")
+        .order("occurred_at", { ascending: false })
+        .order("id", { ascending: true })
+        .range(from, to)
+    );
+    if (error) throw new Error(error.message);
+    setDb((prev) => ({ ...prev, activity: data }));
+    return data;
   }, [supabaseMode]);
 
   const loadCustomerActivity = useCallback(
@@ -483,8 +473,8 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
 
     void Promise.resolve().then(async () => {
       if (supabaseMode && dbRef.current.customers.length === 0) {
-        const cached = readOfflineCache();
-        if (cached) {
+        const cached = await readOfflineCache();
+        if (cached && dbRef.current.customers.length === 0) {
           setDb(cached.db);
           setLastSyncedAt(cached.savedAt);
           setLoading(false);
@@ -615,7 +605,7 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
         setDb(nextDb);
         try {
           await writeFn();
-          setLastSyncedAt(writeOfflineCache(nextDb));
+          setLastSyncedAt(await writeOfflineCache(nextDb));
         } catch (err) {
           setDb(previous);
           const msg = err instanceof Error ? err.message : "Could not save changes. Please retry.";
@@ -1728,6 +1718,7 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
     addDelivery,
     runAutoCheck,
     loadCustomerActivity,
+    loadAllActivity,
     updateCustomer,
     updateScooty,
     deleteCustomer,

@@ -226,11 +226,13 @@ function ShowroomSettingsForm({
 }
 
 export default function SettingsPage() {
-  const { db, loading, today, notify, updateSettings, updateTemplate } = useRideCare();
+  const { db, loading, today, notify, updateSettings, updateTemplate, loadAllActivity } =
+    useRideCare();
 
   const [editingTemplate, setEditingTemplate] = useState<ReminderType | null>(null);
   const [tplEn, setTplEn] = useState("");
   const [tplBn, setTplBn] = useState("");
+  const [exportingJson, setExportingJson] = useState(false);
 
   if (loading) {
     return (
@@ -340,19 +342,32 @@ export default function SettingsPage() {
 
           <Button
             variant="outline"
+            disabled={exportingJson}
             className="h-auto flex-col items-start gap-1 rounded-2xl p-4 text-left"
-            onClick={() => {
-              triggerDownload(
-                `ridecare-backup-${today}.json`,
-                buildFullJsonBackup(db, today),
-                "application/json;charset=utf-8"
-              );
-              notify({ title: "Full JSON backup downloaded", variant: "success" });
+            onClick={async () => {
+              setExportingJson(true);
+              try {
+                const activity = await loadAllActivity();
+                triggerDownload(
+                  `ridecare-backup-${today}.json`,
+                  buildFullJsonBackup({ ...db, activity }, today),
+                  "application/json;charset=utf-8"
+                );
+                notify({ title: "Full JSON backup downloaded", variant: "success" });
+              } catch (err) {
+                notify({
+                  title: "Backup failed",
+                  description: err instanceof Error ? err.message : "Could not export backup.",
+                  variant: "error",
+                });
+              } finally {
+                setExportingJson(false);
+              }
             }}
           >
             <span className="flex items-center gap-2 font-bold text-ink">
               <FileJson className="h-4 w-4 text-violet-600" />
-              Full JSON backup
+              {exportingJson ? "Preparing backup…" : "Full JSON backup"}
             </span>
             <span className="text-xs font-normal text-muted">
               All tables, activity log & templates
