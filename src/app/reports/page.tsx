@@ -20,6 +20,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState, PageHeader } from "@/components/ui/page";
 import { computeServiceState } from "@/lib/schedule";
 import { formatRupees, loanProgressLabel } from "@/lib/loan";
+import { channelLog, latestChannel } from "@/lib/reminder-channels";
 import { dateInIndia, formatDisplayDate, parseISODate } from "@/lib/utils";
 import { buildCustomersCsv, triggerDownload } from "@/lib/export";
 
@@ -101,6 +102,7 @@ export default function ReportsPage() {
     let msgSent = 0;
     let msgPending = 0;
     let msgSkipped = 0;
+    let autoEmailed = 0;
     const channelCounts = { whatsapp: 0, sms: 0, email: 0, manual: 0 };
 
     for (const rem of db.reminders) {
@@ -108,14 +110,16 @@ export default function ReportsPage() {
       if (!matchesMonth(rem.status === "sent" ? refDate : rem.due_date)) continue;
       if (rem.status === "sent") {
         msgSent += 1;
-        if (rem.channel === "whatsapp") channelCounts.whatsapp += 1;
-        else if (rem.channel === "sms") channelCounts.sms += 1;
-        else if (rem.channel === "email") channelCounts.email += 1;
+        const ch = rem.channel ?? latestChannel(rem);
+        if (ch === "whatsapp") channelCounts.whatsapp += 1;
+        else if (ch === "sms") channelCounts.sms += 1;
+        else if (ch === "email") channelCounts.email += 1;
         else channelCounts.manual += 1;
       } else if (rem.status === "skipped") {
         msgSkipped += 1;
-      } else if (rem.due_date <= today) {
-        msgPending += 1;
+      } else {
+        if (channelLog(rem).email) autoEmailed += 1;
+        if (rem.due_date <= today) msgPending += 1;
       }
     }
 
@@ -142,6 +146,7 @@ export default function ReportsPage() {
       msgSent,
       msgPending,
       msgSkipped,
+      autoEmailed,
       channelCounts,
       activeLoansCount: activeLoans.length,
       newLoansCount: newLoans.length,
@@ -167,21 +172,26 @@ export default function ReportsPage() {
   const periodLabel = isAllTime ? "All time" : formatMonthLabel(selectedPeriod);
 
   const handleExportPeriod = () => {
+    const periodCustomerIds = new Set(report.deliveries.map((sc) => sc.customer_id));
+    const periodScootyIds = new Set(report.deliveries.map((sc) => sc.id));
     const filteredDb = isAllTime
       ? db
       : {
           ...db,
           scooties: report.deliveries,
-          customers: db.customers.filter((c) =>
-            report.deliveries.some((sc) => sc.customer_id === c.id)
-          ),
+          customers: db.customers.filter((c) => periodCustomerIds.has(c.id)),
+          services: db.services.filter((s) => periodScootyIds.has(s.scooty_id)),
+          loans: db.loans.filter((l) => periodCustomerIds.has(l.customer_id)),
         };
     triggerDownload(
-      `ridecare-report-${selectedPeriod}.csv`,
+      `ridecare-deliveries-${selectedPeriod}.csv`,
       buildCustomersCsv(filteredDb),
       "text/csv;charset=utf-8"
     );
-    notify({ title: `${periodLabel} report CSV downloaded`, variant: "success" });
+    notify({
+      title: `${periodLabel} ${isAllTime ? "customer" : "deliveries"} CSV downloaded`,
+      variant: "success",
+    });
   };
 
   return (
@@ -209,7 +219,7 @@ export default function ReportsPage() {
             </label>
             <Button variant="outline" onClick={handleExportPeriod}>
               <Download className="h-4 w-4" />
-              Export CSV
+              {isAllTime ? "Export CSV" : "Export deliveries CSV"}
             </Button>
           </div>
         }
@@ -376,6 +386,11 @@ export default function ReportsPage() {
                   </div>
                 </div>
               </div>
+              {report.autoEmailed > 0 && (
+                <p className="text-xs text-muted">
+                  Plus <span className="font-semibold text-ink-2">{report.autoEmailed}</span> auto-emailed reminder{report.autoEmailed === 1 ? "" : "s"} awaiting Mark sent.
+                </p>
+              )}
             </div>
           </div>
         </Card>

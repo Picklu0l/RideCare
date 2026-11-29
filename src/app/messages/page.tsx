@@ -685,9 +685,16 @@ function MessagesContent() {
           {days.slice(0, highlightId ? days.length : dayLimit).map(({ date, clusters }) => {
             const heading = dayHeading(date, today);
             const count = clusters.reduce((n, c) => n + c.items.length, 0);
+            const pendingFestivalIds =
+              tab === "sent"
+                ? []
+                : clusters
+                    .flatMap((c) => c.items)
+                    .filter((r) => r.type === "festival_wish" && r.status === "pending")
+                    .map((r) => r.id);
             return (
               <section key={date} className="space-y-3.5">
-                <div className="flex items-center gap-3">
+                <div className="flex flex-wrap items-center gap-3">
                   <span
                     className={cn(
                       "rounded-full px-3 py-1 text-[11px] font-bold uppercase tracking-wider",
@@ -698,6 +705,17 @@ function MessagesContent() {
                   </span>
                   <span className="text-[13px] font-semibold text-muted">{heading.sub}</span>
                   <span className="h-px flex-1 bg-line" />
+                  {pendingFestivalIds.length > 1 && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="h-8 text-xs text-muted hover:text-ink"
+                      onClick={() => void markRemindersStatus(pendingFestivalIds, "skipped", null)}
+                    >
+                      <SkipForward className="h-3.5 w-3.5" />
+                      Skip {pendingFestivalIds.length} wishes
+                    </Button>
+                  )}
                   <span className="text-xs font-semibold tabular-nums text-faint">{count}</span>
                 </div>
 
@@ -1284,7 +1302,8 @@ function MessagesContent() {
               </div>
             </div>
             <p className="text-[11.5px] text-muted">
-              Tokens: <code className="font-mono">{"{customer_name}"}</code> and{" "}
+              Tokens: <code className="font-mono">{"{customer_name}"}</code>,{" "}
+              <code className="font-mono">{"{model}"}</code>, and{" "}
               <code className="font-mono">{"{business_name}"}</code>
             </p>
 

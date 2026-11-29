@@ -1,11 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { effectiveSenderEmail, isPlaceholderEmail } from "@/lib/utils";
+import { effectiveSenderEmail, isPlaceholderEmail, normalizeIndianPhone } from "@/lib/utils";
 import { fetchAllPages } from "@/lib/supabase/paginate";
 import { runDailyCheckin } from "@/lib/daily-checkin";
 import { isExpiredPushError } from "@/lib/push";
 import { applyLoanEdits } from "@/lib/loan";
+import { renderBilingualMessage } from "@/lib/templates";
 import type { PushStore, StoredPushSubscription } from "@/lib/push-store";
 
 test("H1: seeded placeholder sender_email is ignored and falls back to GMAIL_USER", () => {
@@ -130,4 +131,33 @@ test("M9: changing loan company without changing next_emi_date syncs emi_day to 
 
   const customDate = applyLoanEdits(bajaj, { company: "Akasa Finance", next_emi_date: "2026-12-12" });
   assert.equal(customDate.emi_day, 12);
+});
+
+test("L2 & L6: normalizeIndianPhone handles 910... and single-line templates strip placeholder links", () => {
+  assert.equal(normalizeIndianPhone("+91 098300 12345"), "919830012345");
+  assert.equal(normalizeIndianPhone("09830012345"), "919830012345");
+  assert.equal(normalizeIndianPhone("9830012345"), "919830012345");
+
+  const rendered = renderBilingualMessage(
+    [
+      {
+        type: "google_review_service",
+        label: "Google Review",
+        text_en: "Thanks {customer_name}! Rate us on Google: {google_review_link}",
+        text_bn: "ধন্যবাদ {customer_name}! গুগলে আপনার মতামত জানান: {google_review_link}",
+        updated_at: "2026-11-29T00:00:00Z",
+      },
+    ],
+    "google_review_service",
+    {
+      customer_name: "Ananya",
+      settings: {
+        business_name: "Biswajit Power Hub",
+        google_review_link: "",
+        booking_link: "",
+      },
+    }
+  );
+  assert.equal(rendered.includes("{google_review_link}"), false);
+  assert.equal(rendered.includes("on Google!"), true);
 });

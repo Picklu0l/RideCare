@@ -253,14 +253,17 @@ function cleanMissingLinkPhrases(text: string, hasReview: boolean, hasBooking: b
       .replace(/\s*(?:Book your slot here|Book now|Book immediately|Book your visit|Book your next service slot online with [^:]+):\s*(?=\.|$|\n)/gi, " Visit or call our showroom to book.")
       .replace(/\s*(?:এখানে বুক করুন|বুক করুন|দ্রুত বুক করুন|সার্ভিস বুক করুন|অনলাইনে বুক করুন):\s*(?=$|\n)/g, " শোরুমে যোগাযোগ করে বুক করুন।")
       .replace(/\s*Book [^:\n]{0,60}:\s*(?=$|\n)/g, " Visit or call our showroom to book.")
-      .replace(/:\s*$/g, lang === "bn" ? "।" : ".");
+      .replace(/\s*\{booking_link\}/g, "");
   }
   if (!hasReview) {
     out = out
-      .replace(/\s*on Google:\s*$/i, " on Google!")
-      .replace(/\s*গুগলে আপনার মতামত জানান:\s*$/g, " গুগলে আপনার মতামত জানান।")
-      .replace(/\s*গুগলে আমাদের সার্ভিস সম্পর্কে রেটিং দিন:\s*$/g, " গুগলে আমাদের সার্ভিস সম্পর্কে রেটিং দিন।")
-      .replace(/:\s*$/g, lang === "bn" ? "।" : ".");
+      .replace(/\s*on Google:\s*(?:\{google_review_link\})?\s*$/i, " on Google!")
+      .replace(/\s*গুগলে আপনার মতামত জানান:\s*(?:\{google_review_link\})?\s*$/g, " গুগলে আপনার মতামত জানান।")
+      .replace(/\s*গুগলে আমাদের সার্ভিস সম্পর্কে রেটিং দিন:\s*(?:\{google_review_link\})?\s*$/g, " গুগলে আমাদের সার্ভিস সম্পর্কে রেটিং দিন।")
+      .replace(/\s*\{google_review_link\}/g, "");
+  }
+  if (!hasBooking || !hasReview) {
+    out = out.replace(/:\s*$/g, lang === "bn" ? "।" : ".");
   }
   return out.replace(/[ \t]{2,}/g, " ").trim();
 }

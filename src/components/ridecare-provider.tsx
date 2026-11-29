@@ -1541,7 +1541,9 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
         current.reminders.map((r) => `${r.type}|${r.ref_id ?? ""}|${r.due_date}`)
       );
 
+      const scootyByCustomer = new Map(current.scooties.map((s) => [s.customer_id, s]));
       const added: Reminder[] = [];
+      const addedActivity: ActivityEntry[] = [];
       for (const customer of targets) {
         const refId = deterministicUuid(
           `festival|${input.festivalName.trim().toLowerCase()}|${input.dueDate}|${customer.id}`
@@ -1550,12 +1552,17 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
         if (existingKeys.has(key)) continue;
         existingKeys.add(key);
 
+        const scooty = scootyByCustomer.get(customer.id);
+        const model = scooty?.model || "Scooty";
+
         const en = input.textEn
           .replaceAll("{customer_name}", customer.name)
+          .replaceAll("{model}", model)
           .replaceAll("{business_name}", businessName)
           .trim();
         const bn = input.textBn
           .replaceAll("{customer_name}", customer.name)
+          .replaceAll("{model}", model)
           .replaceAll("{business_name}", businessName)
           .trim();
 
@@ -1574,6 +1581,15 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
           message_text: joinBilingualMessage(en, bn),
           created_at: nowIso,
         });
+        addedActivity.push(
+          makeActivity({
+            customer_id: customer.id,
+            scooty_id: scooty?.id ?? null,
+            kind: "wish_scheduled",
+            title: `${input.festivalName} wish scheduled`,
+            detail: `Queued for ${formatDisplayDate(input.dueDate)}`,
+          })
+        );
       }
 
       if (added.length === 0) {
@@ -1587,6 +1603,7 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
       const nextDb: RideCareDatabase = {
         ...current,
         reminders: [...added, ...current.reminders],
+        activity: [...addedActivity, ...current.activity],
       };
 
       if (!supabaseMode) {
@@ -1598,6 +1615,12 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
             .from("reminders")
             .upsert(added, { onConflict: "type,ref_id,due_date", ignoreDuplicates: true });
           if (error) throw error;
+          if (addedActivity.length > 0) {
+            const { error: actErr } = await supabase
+              .from("activity_log")
+              .upsert(addedActivity, { onConflict: "id", ignoreDuplicates: true });
+            if (actErr) throw actErr;
+          }
         });
       }
 
