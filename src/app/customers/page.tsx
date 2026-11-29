@@ -77,8 +77,6 @@ export default function CustomersPage() {
         row.customer.phone,
         row.customer.email || "",
         row.scooty?.model || "",
-        row.scooty?.reg_no || "",
-        row.scooty?.chassis_no || "",
         row.loanSearchText,
       ]
         .join(" ")
@@ -120,7 +118,7 @@ export default function CustomersPage() {
           <Input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Name, phone, reg, chassis, finance or EMI date"
+            placeholder="Name, phone, scooty, company or EMI date"
             className="h-12 rounded-2xl pl-11 shadow-soft"
             aria-label="Search customers"
           />
@@ -194,8 +192,8 @@ export default function CustomersPage() {
                     {scooty ? (
                       <>
                         <div className="truncate text-sm font-semibold text-ink">{scooty.model}</div>
-                        <div className="truncate font-mono text-xs text-muted">
-                          {scooty.reg_no || "Registration pending"}
+                        <div className="truncate text-xs text-muted">
+                          Delivered {formatShortDate(scooty.delivery_date)}
                         </div>
                       </>
                     ) : (

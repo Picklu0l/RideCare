@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { CheckCircle2, Database, Globe, RefreshCw, RotateCcw, Save, Smartphone } from "lucide-react";
+import { CheckCircle2, Globe, Save, Smartphone } from "lucide-react";
 import { useRideCare } from "@/components/ridecare-provider";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -17,7 +17,6 @@ type SettingsPatch = Partial<
     AppSettings,
     | "owner_name"
     | "business_name"
-    | "owner_phone"
     | "sender_email"
     | "google_review_link"
     | "booking_link"
@@ -60,7 +59,6 @@ function ShowroomSettingsForm({
 }) {
   const [businessName, setBusinessName] = useState(settings.business_name);
   const [ownerName, setOwnerName] = useState(settings.owner_name);
-  const [ownerPhone, setOwnerPhone] = useState(settings.owner_phone);
   const [senderEmail, setSenderEmail] = useState(settings.sender_email);
   const [googleReviewLink, setGoogleReviewLink] = useState(settings.google_review_link);
   const [bookingLink, setBookingLink] = useState(settings.booking_link);
@@ -73,7 +71,6 @@ function ShowroomSettingsForm({
       await onSave({
         business_name: businessName,
         owner_name: ownerName,
-        owner_phone: ownerPhone,
         sender_email: senderEmail,
         google_review_link: googleReviewLink,
         booking_link: bookingLink,
@@ -93,10 +90,6 @@ function ShowroomSettingsForm({
         <div>
           <Label htmlFor="set-owner">Owner name (used in the dashboard greeting)</Label>
           <Input id="set-owner" value={ownerName} onChange={(e) => setOwnerName(e.target.value)} />
-        </div>
-        <div>
-          <Label htmlFor="set-phone">Owner phone</Label>
-          <Input id="set-phone" value={ownerPhone} onChange={(e) => setOwnerPhone(e.target.value)} />
         </div>
         <div>
           <Label htmlFor="set-email">Sender / reply-to email</Label>
@@ -137,8 +130,7 @@ function ShowroomSettingsForm({
 }
 
 export default function SettingsPage() {
-  const { db, loading, syncing, mode, updateSettings, updateTemplate, runDailyCron, resetDemoData } =
-    useRideCare();
+  const { db, loading, updateSettings, updateTemplate } = useRideCare();
 
   const [editingTemplate, setEditingTemplate] = useState<ReminderType | null>(null);
   const [tplEn, setTplEn] = useState("");
@@ -174,40 +166,6 @@ export default function SettingsPage() {
       </Section>
 
       <Section
-        icon={<Database className="h-5 w-5" />}
-        title="Automation & storage"
-        description="The daily check runs by itself when the app opens and once a day on the server."
-      >
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="space-y-1.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-sm font-bold">Backend</span>
-              <Badge variant={mode === "supabase" ? "emerald" : "amber"}>
-                {mode === "supabase" ? "Supabase Postgres + Realtime" : "Demo data on this machine"}
-              </Badge>
-            </div>
-            <p className="max-w-xl text-[13px] leading-relaxed text-muted">
-              {mode === "supabase"
-                ? "Realtime sync across devices. The Vercel cron calls /api/cron/daily every morning."
-                : "Running on local JSON through /api/local-db. Add Supabase keys in .env.local for cloud sync."}
-            </p>
-          </div>
-          <div className="flex shrink-0 flex-wrap items-center gap-2">
-            <Button variant="outline" size="sm" onClick={() => runDailyCron()} disabled={syncing}>
-              <RefreshCw className={`h-4 w-4 ${syncing ? "animate-spin" : ""}`} />
-              Run daily check now
-            </Button>
-            {mode === "demo" && (
-              <Button variant="ghost" size="sm" onClick={() => resetDemoData()}>
-                <RotateCcw className="h-4 w-4" />
-                Reset demo data
-              </Button>
-            )}
-          </div>
-        </div>
-      </Section>
-
-      <Section
         icon={<Smartphone className="h-5 w-5" />}
         title="Install on your phone"
         description="Opens full screen like an app, with its own icon."
@@ -236,7 +194,7 @@ export default function SettingsPage() {
         <p className="mb-5 rounded-xl bg-surface-2 px-4 py-3 text-[12px] leading-relaxed text-muted ring-1 ring-inset ring-line">
           Placeholders:{" "}
           <code className="font-mono text-[11.5px] text-ink-2">
-            {"{customer_name} {model} {reg_no} {service_number} {km_target} {due_date} {grace_end_date} {emi_date} {company} {booking_link} {google_review_link} {business_name}"}
+            {"{customer_name} {model} {service_number} {km_target} {due_date} {grace_end_date} {emi_date} {company} {emi_amount} {emi_no} {tenure} {booking_link} {google_review_link} {business_name}"}
           </code>
         </p>
         <div className="divide-y divide-line">

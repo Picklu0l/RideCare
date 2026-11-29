@@ -3,6 +3,7 @@ import path from "node:path";
 import type { RideCareDatabase } from "@/types/ridecare";
 import { createSeedDatabase } from "@/lib/seed-data";
 import { normalizeLoan } from "@/lib/loan";
+import { REMINDER_TYPE_META } from "@/lib/templates";
 
 const DB_PATH = process.env.RIDECARE_LOCAL_DB_PATH || "/tmp/ridecare-v1-local-db.json";
 
@@ -15,6 +16,7 @@ export function readLocalDb(): RideCareDatabase {
         return {
           ...parsed,
           loans: (parsed.loans || []).map(normalizeLoan),
+          reminders: (parsed.reminders || []).filter((r) => r.type in REMINDER_TYPE_META),
           activity: parsed.activity || [],
         };
       }

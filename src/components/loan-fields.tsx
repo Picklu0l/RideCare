@@ -2,95 +2,61 @@
 
 import React from "react";
 import { Input, Label } from "@/components/ui/input";
-import {
-  DEFAULT_TENURE_MONTHS,
-  LOAN_COMPANIES,
-  OTHER_COMPANY,
-  defaultNextEmiDate,
-  formatRupees,
-} from "@/lib/loan";
-import { cn, formatDisplayDate } from "@/lib/utils";
+import { FINANCE_COMPANIES } from "@/lib/config";
+import { DEFAULT_TENURE_MONTHS, formatRupees } from "@/lib/loan";
+import { cn } from "@/lib/utils";
 import type { NewLoanInput } from "@/types/ridecare";
 
 export interface LoanFormState {
   company: string;
-  otherCompany: string;
   amount: string;
   tenure: string;
-  startDate: string;
-  nextEmiDate: string;
-  paid: string;
-  startTouched: boolean;
-  nextTouched: boolean;
 }
 
-export function initialLoanForm(startDate: string): LoanFormState {
+export function initialLoanForm(): LoanFormState {
   return {
-    company: LOAN_COMPANIES[0],
-    otherCompany: "",
+    company: FINANCE_COMPANIES[0].name,
     amount: "",
     tenure: String(DEFAULT_TENURE_MONTHS),
-    startDate,
-    nextEmiDate: defaultNextEmiDate(startDate),
-    paid: "0",
-    startTouched: false,
-    nextTouched: false,
   };
 }
 
-export function withStartDate(form: LoanFormState, startDate: string, touched: boolean): LoanFormState {
-  return {
-    ...form,
-    startDate,
-    startTouched: form.startTouched || touched,
-    nextEmiDate: form.nextTouched || !startDate ? form.nextEmiDate : defaultNextEmiDate(startDate),
-  };
-}
-
-export function validateLoanForm(form: LoanFormState, requirePaidBelowTenure = true): string | null {
-  const company = form.company === OTHER_COMPANY ? form.otherCompany.trim() : form.company;
-  if (!company) return "Type the finance company name.";
+export function validateLoanForm(form: LoanFormState): string | null {
   const amount = Number(form.amount);
   if (!Number.isFinite(amount) || amount <= 0) return "Enter the EMI amount in rupees.";
   const tenure = Number(form.tenure);
   if (!Number.isInteger(tenure) || tenure < 1 || tenure > 120) {
     return "Tenure must be a whole number of months (1 to 120).";
   }
-  if (!form.startDate) return "Add the loan start date.";
-  if (!form.nextEmiDate) return "Add the next EMI date.";
-  const paid = Number(form.paid || 0);
-  if (!Number.isInteger(paid) || paid < 0) return "EMIs already paid must be 0 or more.";
-  if (requirePaidBelowTenure && paid >= tenure) {
-    return "Paid EMIs must be fewer than the tenure, or the loan is already closed.";
-  }
   return null;
 }
 
 export function loanFormToInput(form: LoanFormState): NewLoanInput {
   return {
-    company: form.company === OTHER_COMPANY ? form.otherCompany.trim() : form.company,
+    company: form.company,
     emi_amount: Number(form.amount),
     tenure_months: Number(form.tenure),
-    start_date: form.startDate,
-    next_emi_date: form.nextEmiDate,
-    emis_paid: Number(form.paid || 0),
   };
+}
+
+function ordinal(n: number): string {
+  const v = n % 100;
+  if (v >= 11 && v <= 13) return "th";
+  return ["th", "st", "nd", "rd"][n % 10 > 3 ? 0 : n % 10] ?? "th";
 }
 
 export function LoanFields({
   idPrefix,
   value,
   onChange,
-  showPaid = false,
 }: {
   idPrefix: string;
   value: LoanFormState;
   onChange: (next: LoanFormState) => void;
-  showPaid?: boolean;
 }) {
   const set = <K extends keyof LoanFormState>(key: K, v: LoanFormState[K]) =>
     onChange({ ...value, [key]: v });
-  const emiDay = Number(value.nextEmiDate.slice(8, 10));
+  const emiDay = FINANCE_COMPANIES.find((c) => c.name === value.company)?.emiDay;
   const amount = Number(value.amount);
 
   return (
@@ -100,9 +66,9 @@ export function LoanFields({
         <div
           role="radiogroup"
           aria-label="Finance company"
-          className="grid grid-cols-1 gap-2 sm:grid-cols-3"
+          className="grid grid-cols-1 gap-2 sm:grid-cols-2"
         >
-          {[...LOAN_COMPANIES, OTHER_COMPANY].map((name) => {
+          {FINANCE_COMPANIES.map(({ name, emiDay: day }) => {
             const active = value.company === name;
             return (
               <button
@@ -119,20 +85,14 @@ export function LoanFields({
                 )}
               >
                 {name}
+                <span className="ml-1.5 text-xs font-medium opacity-70">
+                  EMI on the {day}
+                  {ordinal(day)}
+                </span>
               </button>
             );
           })}
         </div>
-        {value.company === OTHER_COMPANY && (
-          <Input
-            id={`${idPrefix}-other`}
-            className="mt-2"
-            value={value.otherCompany}
-            onChange={(e) => set("otherCompany", e.target.value)}
-            placeholder="Type the finance company"
-            aria-label="Other finance company"
-          />
-        )}
       </div>
 
       <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
@@ -164,54 +124,15 @@ export function LoanFields({
             required
           />
         </div>
-        <div>
-          <Label htmlFor={`${idPrefix}-start`}>Loan start date</Label>
-          <Input
-            id={`${idPrefix}-start`}
-            type="date"
-            value={value.startDate}
-            onChange={(e) => onChange(withStartDate(value, e.target.value, true))}
-            required
-          />
-        </div>
-        <div>
-          <Label htmlFor={`${idPrefix}-next`}>Next EMI date</Label>
-          <Input
-            id={`${idPrefix}-next`}
-            type="date"
-            value={value.nextEmiDate}
-            onChange={(e) => onChange({ ...value, nextEmiDate: e.target.value, nextTouched: true })}
-            required
-          />
-        </div>
-        {showPaid && (
-          <div className="sm:col-span-2">
-            <Label htmlFor={`${idPrefix}-paid`}>EMIs already paid</Label>
-            <Input
-              id={`${idPrefix}-paid`}
-              type="number"
-              inputMode="numeric"
-              min={0}
-              step={1}
-              value={value.paid}
-              onChange={(e) => set("paid", e.target.value)}
-            />
-          </div>
-        )}
       </div>
 
       <p className="rounded-xl bg-surface-2 px-3.5 py-2.5 text-[12.5px] leading-relaxed text-muted">
         {amount > 0 ? `${formatRupees(amount)} a month` : "EMI"}
-        {emiDay ? `, due on the ${emiDay}${ordinal(emiDay)} of each month` : ""}
-        {value.nextEmiDate ? `. Next EMI ${formatDisplayDate(value.nextEmiDate)}.` : "."} Each EMI date that
-        passes counts one EMI as paid; at the last EMI the loan closes and reminders stop.
+        {emiDay ? `, due on the ${emiDay}${ordinal(emiDay)} of every month` : ""}. The loan starts on the
+        delivery date and the first EMI is the next {emiDay}
+        {emiDay ? ordinal(emiDay) : ""} after it. Each EMI date that passes counts one EMI as paid; at
+        the last EMI the loan closes and reminders stop.
       </p>
     </div>
   );
-}
-
-function ordinal(n: number): string {
-  const v = n % 100;
-  if (v >= 11 && v <= 13) return "th";
-  return ["th", "st", "nd", "rd"][n % 10 > 3 ? 0 : n % 10] ?? "th";
 }

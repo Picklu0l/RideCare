@@ -1,5 +1,5 @@
-export type ServiceStatus = "pending" | "done" | "void" | "paid";
-export type LoanStatus = "active" | "closed";
+type ServiceStatus = "pending" | "done" | "void" | "paid";
+type LoanStatus = "active" | "closed";
 export type ReminderStatus = "pending" | "sent" | "skipped";
 export type ReminderChannel = "whatsapp" | "sms" | "email" | null;
 
@@ -13,9 +13,7 @@ export type ReminderType =
   | "service_feedback"
   | "google_review_service"
   | "booking_link"
-  | "emi_3d"
-  | "emi_1d"
-  | "emi_due";
+  | "emi_reminder";
 
 export interface Customer {
   id: string;
@@ -31,12 +29,9 @@ export interface Scooty {
   id: string;
   customer_id: string;
   model: string;
-  reg_no: string;
-  chassis_no: string;
   delivery_date: string; // YYYY-MM-DD
   last_km: number;
   km_updated_at?: string | null; // YYYY-MM-DD
-  notes: string;
   created_at: string;
 }
 
@@ -59,12 +54,9 @@ export interface Loan {
   customer_id: string;
   scooty_id: string | null;
   company: string;
-  loan_ref_id: string;
   emi_amount: number; // rupees per month
   tenure_months: number;
   emis_paid: number;
-  start_date: string; // YYYY-MM-DD
-  emi_day: number; // 1..31
   next_emi_date: string; // YYYY-MM-DD
   status: LoanStatus;
   created_at: string;
@@ -114,7 +106,6 @@ export interface AppSettings {
   id: string;
   owner_name: string;
   business_name: string;
-  owner_phone: string;
   sender_email: string;
   google_review_link: string;
   booking_link: string;
@@ -137,8 +128,6 @@ export interface AddDeliveryInput {
   phone: string;
   email?: string;
   model: string;
-  reg_no?: string;
-  chassis_no?: string;
   delivery_date: string;
   hasLoan: boolean;
   loan?: NewLoanInput;
@@ -148,7 +137,4 @@ export interface NewLoanInput {
   company: string;
   emi_amount: number;
   tenure_months: number;
-  start_date: string;
-  next_emi_date: string;
-  emis_paid?: number;
 }

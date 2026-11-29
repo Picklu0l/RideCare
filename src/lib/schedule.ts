@@ -9,9 +9,10 @@ import type {
 import { renderBilingualMessage } from "@/lib/templates";
 import { addDays, addMonthsSafe, daysBetween, generateUuid } from "@/lib/utils";
 import { emiNumber, formatRupees, rollLoanWithEvents } from "@/lib/loan";
+import { EMI_REMINDER_DAYS_BEFORE } from "@/lib/config";
 import { makeActivity } from "@/lib/activity-entry";
 
-export const SERVICE_GRACE_DAYS = 10;
+const SERVICE_GRACE_DAYS = 10;
 export const VOID_SERVICE_CHARGE = 100;
 
 export function getGraceEndDate(dueDate: string): string {
@@ -119,8 +120,8 @@ export function generateScootyServices(scootyId: string, deliveryDate: string): 
   }));
 }
 
-export const REMINDER_CATCHUP_DAYS = 7;
-export const GOOGLE_REVIEW_AFTER_DELIVERY_DAYS = 3;
+const REMINDER_CATCHUP_DAYS = 7;
+const GOOGLE_REVIEW_AFTER_DELIVERY_DAYS = 3;
 
 interface ExpectedReminder {
   customerId: string;
@@ -129,7 +130,6 @@ interface ExpectedReminder {
   dueDate: string;
   ctx: {
     model?: string;
-    reg_no?: string;
     service_number?: number;
     km_target?: number;
     due_date?: string;
@@ -149,7 +149,7 @@ const SERVICE_PENDING_TYPES: ReminderType[] = [
   "service_grace_ending",
 ];
 
-export function reminderKey(r: { type: string; ref_id: string | null; due_date: string }) {
+function reminderKey(r: { type: string; ref_id: string | null; due_date: string }) {
   return `${r.type}|${r.ref_id ?? ""}|${r.due_date}`;
 }
 
@@ -157,14 +157,15 @@ export function reminderKey(r: { type: string; ref_id: string | null; due_date: 
  * Every reminder the rules say should exist for the current data, each on its own date:
  * delivery thank-you (day 0), Google review (+3), per free service: 7 days before, due day,
  * booking link (due day), last grace day, void notice (day after grace); after a visit:
- * feedback (+1) and Google review (+2); EMI: 3 days before, 1 day before, on the date.
+ * feedback (+1) and Google review (+2); EMI: one reminder, EMI_REMINDER_DAYS_BEFORE days
+ * before each EMI date.
  */
-export function computeExpectedReminders(db: RideCareDatabase): ExpectedReminder[] {
+function computeExpectedReminders(db: RideCareDatabase): ExpectedReminder[] {
   const out: ExpectedReminder[] = [];
   const scootyById = new Map(db.scooties.map((s) => [s.id, s]));
 
   for (const scooty of db.scooties) {
-    const base = { model: scooty.model, reg_no: scooty.reg_no };
+    const base = { model: scooty.model };
     out.push({
       customerId: scooty.customer_id,
       type: "delivery_thanks",
@@ -187,7 +188,6 @@ export function computeExpectedReminders(db: RideCareDatabase): ExpectedReminder
     const graceEnd = getGraceEndDate(svc.due_date);
     const ctx = {
       model: scooty.model,
-      reg_no: scooty.reg_no,
       service_number: svc.number,
       km_target: svc.km_target,
       due_date: svc.due_date,
@@ -215,7 +215,6 @@ export function computeExpectedReminders(db: RideCareDatabase): ExpectedReminder
     const scooty = loan.scooty_id ? scootyById.get(loan.scooty_id) : undefined;
     const ctx = {
       model: scooty?.model || "Scooty",
-      reg_no: scooty?.reg_no || "",
       emi_date: loan.next_emi_date,
       company: loan.company,
       emi_amount: loan.emi_amount,
@@ -224,9 +223,8 @@ export function computeExpectedReminders(db: RideCareDatabase): ExpectedReminder
     };
     const add = (type: ReminderType, dueDate: string) =>
       out.push({ customerId: loan.customer_id, type, refId: loan.id, dueDate, ctx });
-    add("emi_3d", addDays(loan.next_emi_date, -3));
-    add("emi_1d", addDays(loan.next_emi_date, -1));
-    add("emi_due", loan.next_emi_date);
+    const remindOn = emiReminderDate(loan.next_emi_date);
+    add("emi_reminder", scooty && remindOn < scooty.delivery_date ? scooty.delivery_date : remindOn);
   }
 
   return out;
@@ -331,8 +329,8 @@ export function runDailyMaintenance(
         }
       }
       const loan = loanById.get(r.ref_id);
-      if (loan && (r.type === "emi_3d" || r.type === "emi_1d" || r.type === "emi_due")) {
-        stale = loan.status !== "active" || (r.due_date >= today && !isLoanCycleDate(loan, r));
+      if (loan && r.type === "emi_reminder") {
+        stale = loan.status !== "active" || (r.due_date >= today && !expectedKeys.has(reminderKey(r)));
       }
     }
     if (stale) removedReminderIds.push(r.id);
@@ -391,7 +389,6 @@ export function runDailyMaintenance(
   };
 }
 
-function isLoanCycleDate(loan: Loan, r: Reminder): boolean {
-  const offset = r.type === "emi_3d" ? -3 : r.type === "emi_1d" ? -1 : 0;
-  return addDays(loan.next_emi_date, offset) === r.due_date;
+function emiReminderDate(emiDate: string): string {
+  return addDays(emiDate, -EMI_REMINDER_DAYS_BEFORE);
 }

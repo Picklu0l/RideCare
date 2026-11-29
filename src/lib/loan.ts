@@ -1,8 +1,8 @@
 import type { Loan, NewLoanInput } from "@/types/ridecare";
-import { addDays, parseISODate, toISODate } from "@/lib/utils";
+import { FINANCE_COMPANIES } from "@/lib/config";
+import { parseISODate, toISODate } from "@/lib/utils";
 
-export const LOAN_COMPANIES = ["Bajaj Finance", "Akasa Finance"] as const;
-export const OTHER_COMPANY = "Other";
+const LOAN_COMPANIES = FINANCE_COMPANIES.map((c) => c.name);
 export const DEFAULT_TENURE_MONTHS = 12;
 
 const rupeeFormatter = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 0 });
@@ -11,13 +11,28 @@ export function formatRupees(amount: number): string {
   return `₹${rupeeFormatter.format(Math.round(amount || 0))}`;
 }
 
-/** Same day-of-month one month later, clamped to the end of shorter months. */
-export function nextEmiDateAfter(dateStr: string, emiDay: number): string {
+function emiDayFor(company: string): number | null {
+  return FINANCE_COMPANIES.find((c) => c.name === company)?.emiDay ?? null;
+}
+
+function emiDateInMonth(year: number, monthIndex: number, emiDay: number): string {
+  const lastDay = new Date(Date.UTC(year, monthIndex + 1, 0)).getUTCDate();
+  return toISODate(new Date(Date.UTC(year, monthIndex, Math.min(emiDay, lastDay))));
+}
+
+/** The first date after `dateStr` that falls on `emiDay` of a month. */
+function firstEmiDateAfter(dateStr: string, emiDay: number): string {
   const base = parseISODate(dateStr);
   const y = base.getUTCFullYear();
-  const m = base.getUTCMonth() + 1;
-  const lastDay = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
-  return toISODate(new Date(Date.UTC(y, m, Math.min(emiDay, lastDay))));
+  const m = base.getUTCMonth();
+  const thisMonth = emiDateInMonth(y, m, emiDay);
+  return thisMonth > dateStr ? thisMonth : emiDateInMonth(y, m + 1, emiDay);
+}
+
+/** The EMI date in the month after `dateStr`. */
+function nextMonthEmiDate(dateStr: string, emiDay: number): string {
+  const base = parseISODate(dateStr);
+  return emiDateInMonth(base.getUTCFullYear(), base.getUTCMonth() + 1, emiDay);
 }
 
 export function emiNumber(loan: Pick<Loan, "emis_paid" | "tenure_months">): number {
@@ -41,7 +56,7 @@ export function loanPercentPaid(loan: Pick<Loan, "emis_paid" | "tenure_months">)
 
 /**
  * Counts one EMI as paid and moves the next date forward one month. When the paid count
- * reaches the tenure the loan becomes closed, so its EMI reminders stop.
+ * reaches the tenure the loan becomes closed, so its EMI reminder stops.
  */
 export function advanceLoanOneCycle(loan: Loan): Loan {
   if (loan.status !== "active") return loan;
@@ -49,62 +64,42 @@ export function advanceLoanOneCycle(loan: Loan): Loan {
   if (emisPaid >= loan.tenure_months) {
     return { ...loan, emis_paid: emisPaid, status: "closed" };
   }
+  const emiDay = emiDayFor(loan.company) ?? Number(loan.next_emi_date.slice(8, 10));
   return {
     ...loan,
     emis_paid: emisPaid,
-    next_emi_date: nextEmiDateAfter(loan.next_emi_date, loan.emi_day),
+    next_emi_date: nextMonthEmiDate(loan.next_emi_date, emiDay),
   };
 }
 
-/** Applies every EMI date that has already passed (date < today). */
-export function rollLoanToToday(loan: Loan, today: string): Loan {
-  let current = loan;
-  let guard = 0;
-  while (current.status === "active" && current.next_emi_date < today && guard < 600) {
-    current = advanceLoanOneCycle(current);
-    guard += 1;
-  }
-  return current;
-}
-
+/** The loan starts on the delivery date; the first EMI is the company's next fixed date. */
 export function buildLoan(
-  base: { id: string; customer_id: string; scooty_id: string | null; created_at: string },
-  input: NewLoanInput
+  base: { id: string; customer_id: string; scooty_id: string; created_at: string },
+  input: NewLoanInput,
+  deliveryDate: string
 ): Loan {
-  const tenure = Math.max(1, Math.round(input.tenure_months));
-  const paid = Math.max(0, Math.min(Math.round(input.emis_paid ?? 0), tenure));
+  const company = emiDayFor(input.company) ? input.company : LOAN_COMPANIES[0];
   return {
     ...base,
-    company: input.company.trim() || LOAN_COMPANIES[0],
-    loan_ref_id: "",
+    company,
     emi_amount: Math.max(0, Math.round(input.emi_amount)),
-    tenure_months: tenure,
-    emis_paid: paid,
-    start_date: input.start_date,
-    emi_day: Number(input.next_emi_date.slice(8, 10)) || 5,
-    next_emi_date: input.next_emi_date,
-    status: paid >= tenure ? "closed" : "active",
+    tenure_months: Math.max(1, Math.round(input.tenure_months)),
+    emis_paid: 0,
+    next_emi_date: firstEmiDateAfter(deliveryDate, emiDayFor(company) ?? 1),
+    status: "active",
   };
-}
-
-export function defaultNextEmiDate(startDate: string): string {
-  return nextEmiDateAfter(startDate, Number(startDate.slice(8, 10)) || 5);
 }
 
 export function normalizeLoan(raw: Partial<Loan> & { id: string }): Loan {
-  const created = (raw.created_at || new Date().toISOString()).slice(0, 10);
   return {
     id: raw.id,
     customer_id: raw.customer_id || "",
     scooty_id: raw.scooty_id ?? null,
     company: raw.company || LOAN_COMPANIES[0],
-    loan_ref_id: raw.loan_ref_id || "",
     emi_amount: Number(raw.emi_amount) || 0,
     tenure_months: Number(raw.tenure_months) || DEFAULT_TENURE_MONTHS,
     emis_paid: Number(raw.emis_paid) || 0,
-    start_date: raw.start_date || addDays(created, 0),
-    emi_day: raw.emi_day || 5,
-    next_emi_date: raw.next_emi_date || created,
+    next_emi_date: raw.next_emi_date || (raw.created_at || new Date().toISOString()).slice(0, 10),
     status: raw.status === "closed" ? "closed" : "active",
     created_at: raw.created_at || new Date().toISOString(),
   };
@@ -116,7 +111,7 @@ export interface LoanRollEvent {
   closed: boolean;
 }
 
-/** Same as rollLoanToToday, also returning each EMI that was counted. */
+/** Counts every EMI whose date has already passed (date < today) as paid. */
 export function rollLoanWithEvents(
   loan: Loan,
   today: string

@@ -18,7 +18,6 @@ import {
   initialLoanForm,
   loanFormToInput,
   validateLoanForm,
-  withStartDate,
 } from "@/components/loan-fields";
 
 function SectionTitle({ icon, children }: { icon: React.ReactNode; children: React.ReactNode }) {
@@ -40,11 +39,9 @@ function AddDeliveryForm({ onClose }: { onClose: () => void }) {
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
   const [model, setModel] = useState("");
-  const [regNo, setRegNo] = useState("");
-  const [chassisNo, setChassisNo] = useState("");
   const [deliveryDate, setDeliveryDate] = useState(today);
   const [hasLoan, setHasLoan] = useState(false);
-  const [loanForm, setLoanForm] = useState(() => initialLoanForm(today));
+  const [loanForm, setLoanForm] = useState(() => initialLoanForm());
   const [submitting, setSubmitting] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -58,7 +55,7 @@ function AddDeliveryForm({ onClose }: { onClose: () => void }) {
       return;
     }
     if (hasLoan) {
-      const problem = validateLoanForm({ ...loanForm, paid: "0" });
+      const problem = validateLoanForm(loanForm);
       if (problem) {
         notify({ title: "Check the loan details", description: problem, variant: "error" });
         return;
@@ -71,11 +68,9 @@ function AddDeliveryForm({ onClose }: { onClose: () => void }) {
         phone,
         email,
         model,
-        reg_no: regNo,
-        chassis_no: chassisNo,
         delivery_date: deliveryDate,
         hasLoan,
-        loan: hasLoan ? loanFormToInput({ ...loanForm, paid: "0" }) : undefined,
+        loan: hasLoan ? loanFormToInput(loanForm) : undefined,
       });
       onClose();
       router.push(`/customers/${customerId}`);
@@ -146,39 +141,13 @@ function AddDeliveryForm({ onClose }: { onClose: () => void }) {
               required
             />
           </div>
-          <div>
-            <Label htmlFor="ad-reg">
-              Reg. no. <span className="font-normal text-faint">(optional)</span>
-            </Label>
-            <Input
-              id="ad-reg"
-              value={regNo}
-              onChange={(e) => setRegNo(e.target.value)}
-              placeholder="WB 02 AB 1234"
-              className="uppercase placeholder:normal-case"
-            />
-          </div>
-          <div>
-            <Label htmlFor="ad-chassis">
-              Chassis no. <span className="font-normal text-faint">(optional)</span>
-            </Label>
-            <Input
-              id="ad-chassis"
-              value={chassisNo}
-              onChange={(e) => setChassisNo(e.target.value)}
-              className="uppercase"
-            />
-          </div>
           <div className="sm:col-span-2">
             <Label htmlFor="ad-date">Delivery date</Label>
             <Input
               id="ad-date"
               type="date"
               value={deliveryDate}
-              onChange={(e) => {
-                setDeliveryDate(e.target.value);
-                setLoanForm((f) => (f.startTouched ? f : withStartDate(f, e.target.value, false)));
-              }}
+              onChange={(e) => setDeliveryDate(e.target.value)}
               required
             />
           </div>
@@ -213,8 +182,8 @@ function AddDeliveryForm({ onClose }: { onClose: () => void }) {
       <div className="flex items-start gap-3 rounded-xl bg-accent-soft px-4 py-3 text-[13px] leading-relaxed text-accent-ink">
         <CalendarCheck className="mt-0.5 h-4 w-4 shrink-0" />
         <span>
-          Saving creates the customer, three free services (1, 2 and 3 months with a 10-day grace)
-          and every English and Bengali reminder on its date.
+          Saving creates the customer, three free services (1, 2 and 3 months with a 10-day grace),
+          the loan if any, and every English and Bengali reminder on its date.
         </span>
       </div>
 

@@ -7,9 +7,9 @@ export const DEFAULT_TEMPLATES: Omit<MessageTemplate, "updated_at">[] = [
     type: "delivery_thanks",
     label: "Delivery Thank You",
     text_en:
-      "Congratulations {customer_name}! Thank you for choosing {business_name} for your new {model} ({reg_no}). Your 3 free services are scheduled at 1, 2, and 3 months (500 / 1000 / 1500 km). Ride safe!",
+      "Congratulations {customer_name}! Thank you for choosing {business_name} for your new {model}. Your 3 free services are scheduled at 1, 2, and 3 months (500 / 1000 / 1500 km). Ride safe!",
     text_bn:
-      "অভিনন্দন {customer_name}! {business_name} থেকে আপনার নতুন {model} ({reg_no}) নেওয়ার জন্য ধন্যবাদ। আপনার ৩টি ফ্রি সার্ভিস ১, ২ ও ৩ মাসে (৫০০ / ১০০০ / ১৫০০ কিমি) নির্ধারিত আছে। নিরাপদে যাত্রা করুন!",
+      "অভিনন্দন {customer_name}! {business_name} থেকে আপনার নতুন {model} নেওয়ার জন্য ধন্যবাদ। আপনার ৩টি ফ্রি সার্ভিস ১, ২ ও ৩ মাসে (৫০০ / ১০০০ / ১৫০০ কিমি) নির্ধারিত আছে। নিরাপদে যাত্রা করুন!",
   },
   {
     type: "google_review_delivery",
@@ -23,41 +23,41 @@ export const DEFAULT_TEMPLATES: Omit<MessageTemplate, "updated_at">[] = [
     type: "service_reminder_7d",
     label: "Free Service Reminder (7 Days Before)",
     text_en:
-      "Reminder from {business_name}: Free Service #{service_number} ({km_target} km) for your {model} ({reg_no}) is due on {due_date}. Book your slot here: {booking_link}",
+      "Reminder from {business_name}: Free Service #{service_number} ({km_target} km) for your {model} is due on {due_date}. Book your slot here: {booking_link}",
     text_bn:
-      "{business_name} থেকে রিমাইন্ডার: আপনার {model} ({reg_no})-এর ফ্রি সার্ভিস #{service_number} ({km_target} কিমি) আগামী {due_date} তারিখে নির্ধারিত। এখানে বুক করুন: {booking_link}",
+      "{business_name} থেকে রিমাইন্ডার: আপনার {model}-এর ফ্রি সার্ভিস #{service_number} ({km_target} কিমি) আগামী {due_date} তারিখে নির্ধারিত। এখানে বুক করুন: {booking_link}",
   },
   {
     type: "service_due",
     label: "Free Service Due Today",
     text_en:
-      "Hello {customer_name}, Free Service #{service_number} ({km_target} km) for your {model} ({reg_no}) is due today ({due_date}). Grace period is 10 days (till {grace_end_date}). Book now: {booking_link}",
+      "Hello {customer_name}, Free Service #{service_number} ({km_target} km) for your {model} is due today ({due_date}). Grace period is 10 days (till {grace_end_date}). Book now: {booking_link}",
     text_bn:
-      "নমস্কার {customer_name}, আপনার {model} ({reg_no})-এর ফ্রি সার্ভিস #{service_number} ({km_target} কিমি) আজ ({due_date}) নির্ধারিত। ১০ দিনের গ্রেস পিরিয়ড ({grace_end_date} পর্যন্ত) রয়েছে। বুক করুন: {booking_link}",
+      "নমস্কার {customer_name}, আপনার {model}-এর ফ্রি সার্ভিস #{service_number} ({km_target} কিমি) আজ ({due_date}) নির্ধারিত। ১০ দিনের গ্রেস পিরিয়ড ({grace_end_date} পর্যন্ত) রয়েছে। বুক করুন: {booking_link}",
   },
   {
     type: "service_grace_ending",
     label: "Service Grace Ending (Last Day)",
     text_en:
-      "Urgent from {business_name}: Today ({grace_end_date}) is the LAST grace day for Free Service #{service_number} of your {model} ({reg_no}). After today, free service becomes void and a Rs 100 charge applies. Book immediately: {booking_link}",
+      "Urgent from {business_name}: Today ({grace_end_date}) is the LAST grace day for Free Service #{service_number} of your {model}. After today, free service becomes void and a Rs 100 charge applies. Book immediately: {booking_link}",
     text_bn:
-      "{business_name} থেকে জরুরি বার্তা: আপনার {model} ({reg_no})-এর ফ্রি সার্ভিস #{service_number}-এর ১০ দিনের গ্রেস পিরিয়ড আজ ({grace_end_date}) শেষ হচ্ছে। আজকের পর ফ্রি সার্ভিস বাতিল হয়ে ১০০ টাকা চার্জ প্রযোজ্য হবে। দ্রুত বুক করুন: {booking_link}",
+      "{business_name} থেকে জরুরি বার্তা: আপনার {model}-এর ফ্রি সার্ভিস #{service_number}-এর ১০ দিনের গ্রেস পিরিয়ড আজ ({grace_end_date}) শেষ হচ্ছে। আজকের পর ফ্রি সার্ভিস বাতিল হয়ে ১০০ টাকা চার্জ প্রযোজ্য হবে। দ্রুত বুক করুন: {booking_link}",
   },
   {
     type: "service_void",
     label: "Service Void Notice (Rs 100 Charge)",
     text_en:
-      "Notice from {business_name}: The 10-day grace period for Free Service #{service_number} of {model} ({reg_no}) has ended. Free service is now void and a Rs 100 service charge applies. Book your visit: {booking_link}",
+      "Notice from {business_name}: The 10-day grace period for Free Service #{service_number} of {model} has ended. Free service is now void and a Rs 100 service charge applies. Book your visit: {booking_link}",
     text_bn:
-      "{business_name} থেকে বিজ্ঞপ্তি: আপনার {model} ({reg_no})-এর ফ্রি সার্ভিস #{service_number}-এর ১০ দিনের গ্রেস পিরিয়ড শেষ হয়েছে। ফ্রি সার্ভিসটি বাতিল হয়েছে এবং এখন ১০০ টাকা সার্ভিস চার্জ প্রযোজ্য। সার্ভিস বুক করুন: {booking_link}",
+      "{business_name} থেকে বিজ্ঞপ্তি: আপনার {model}-এর ফ্রি সার্ভিস #{service_number}-এর ১০ দিনের গ্রেস পিরিয়ড শেষ হয়েছে। ফ্রি সার্ভিসটি বাতিল হয়েছে এবং এখন ১০০ টাকা সার্ভিস চার্জ প্রযোজ্য। সার্ভিস বুক করুন: {booking_link}",
   },
   {
     type: "service_feedback",
     label: "Service Feedback (Next Day)",
     text_en:
-      "Hello {customer_name}, thank you for servicing your {model} ({reg_no}) at {business_name} yesterday. How is your ride feeling today? Reply to us if you need any further check.",
+      "Hello {customer_name}, thank you for servicing your {model} at {business_name} yesterday. How is your ride feeling today? Reply to us if you need any further check.",
     text_bn:
-      "নমস্কার {customer_name}, গতকাল {business_name}-এ আপনার {model} ({reg_no}) সার্ভিস করানোর জন্য ধন্যবাদ। আজ স্কুটি কেমন চলছে? কোনো সমস্যা হলে আমাদের জানান।",
+      "নমস্কার {customer_name}, গতকাল {business_name}-এ আপনার {model} সার্ভিস করানোর জন্য ধন্যবাদ। আজ স্কুটি কেমন চলছে? কোনো সমস্যা হলে আমাদের জানান।",
   },
   {
     type: "google_review_service",
@@ -71,33 +71,17 @@ export const DEFAULT_TEMPLATES: Omit<MessageTemplate, "updated_at">[] = [
     type: "booking_link",
     label: "Book Service Appointment",
     text_en:
-      "Hello {customer_name}, keep your {model} ({reg_no}) running smoothly! Book your next service slot online with {business_name}: {booking_link}",
+      "Hello {customer_name}, keep your {model} running smoothly! Book your next service slot online with {business_name}: {booking_link}",
     text_bn:
-      "নমস্কার {customer_name}, আপনার {model} ({reg_no}) ভালো রাখতে সময়মতো সার্ভিস করান! অনলাইনে বুক করুন: {booking_link}",
+      "নমস্কার {customer_name}, আপনার {model} ভালো রাখতে সময়মতো সার্ভিস করান! অনলাইনে বুক করুন: {booking_link}",
   },
   {
-    type: "emi_3d",
-    label: "Loan EMI Reminder (3 Days Before)",
+    type: "emi_reminder",
+    label: "Loan EMI Reminder",
     text_en:
-      "EMI Reminder from {business_name}: Your {company} loan EMI of {emi_amount} (EMI {emi_no} of {tenure}) for {model} ({reg_no}) is coming up in 3 days on {emi_date}. Please keep your account funded to avoid late charges.",
+      "EMI Reminder from {business_name}: Your {company} loan EMI of {emi_amount} (EMI {emi_no} of {tenure}) for {model} is due on {emi_date}. Please keep your account funded to avoid late charges.",
     text_bn:
-      "{business_name} থেকে EMI রিমাইন্ডার: আপনার {model} ({reg_no})-এর {company} লোনের {emi_amount} EMI ({tenure}টির মধ্যে {emi_no} নম্বর) আগামী ৩ দিনের মধ্যে {emi_date} তারিখে রয়েছে। লেট চার্জ এড়াতে অ্যাকাউন্টে ব্যালেন্স রাখুন।",
-  },
-  {
-    type: "emi_1d",
-    label: "Loan EMI Reminder (1 Day Before)",
-    text_en:
-      "EMI Reminder from {business_name}: Your {company} loan EMI of {emi_amount} (EMI {emi_no} of {tenure}) for {model} ({reg_no}) is due tomorrow ({emi_date}). Please ensure sufficient balance.",
-    text_bn:
-      "{business_name} থেকে EMI রিমাইন্ডার: আপনার {model} ({reg_no})-এর {company} লোনের {emi_amount} EMI ({tenure}টির মধ্যে {emi_no} নম্বর) আগামীকাল ({emi_date})। অনুগ্রহ করে অ্যাকাউন্টে পর্যাপ্ত ব্যালেন্স রাখুন।",
-  },
-  {
-    type: "emi_due",
-    label: "Loan EMI Due Today",
-    text_en:
-      "Hello {customer_name}, your {company} loan EMI of {emi_amount} (EMI {emi_no} of {tenure}) for {model} ({reg_no}) is due today ({emi_date}). Thank you!",
-    text_bn:
-      "নমস্কার {customer_name}, আপনার {model} ({reg_no})-এর {company} লোনের {emi_amount} EMI ({tenure}টির মধ্যে {emi_no} নম্বর) আজ ({emi_date}) নির্ধারিত। ধন্যবাদ!",
+      "{business_name} থেকে EMI রিমাইন্ডার: আপনার {model}-এর {company} লোনের {emi_amount} EMI ({tenure}টির মধ্যে {emi_no} নম্বর) {emi_date} তারিখে নির্ধারিত। লেট চার্জ এড়াতে অ্যাকাউন্টে ব্যালেন্স রাখুন।",
   },
 ];
 
@@ -117,15 +101,12 @@ export const REMINDER_TYPE_META: Record<
   service_feedback: { label: "Service feedback", shortLabel: "Feedback", tone: "emerald", group: "feedback" },
   google_review_service: { label: "Google review (service)", shortLabel: "Review", tone: "violet", group: "feedback" },
   booking_link: { label: "Booking link", shortLabel: "Booking link", tone: "indigo", group: "service" },
-  emi_3d: { label: "EMI in 3 days", shortLabel: "EMI in 3d", tone: "amber", group: "emi" },
-  emi_1d: { label: "EMI tomorrow", shortLabel: "EMI tomorrow", tone: "amber", group: "emi" },
-  emi_due: { label: "EMI due today", shortLabel: "EMI today", tone: "rose", group: "emi" },
+  emi_reminder: { label: "EMI reminder", shortLabel: "EMI", tone: "amber", group: "emi" },
 };
 
 export interface TemplateContext {
   customer_name: string;
   model?: string;
-  reg_no?: string;
   service_number?: number | string;
   km_target?: number | string;
   due_date?: string;
@@ -156,7 +137,6 @@ export function renderBilingualMessage(
   const vars: Record<string, string> = {
     customer_name: ctx.customer_name,
     model: ctx.model || "Scooty",
-    reg_no: ctx.reg_no?.trim() || "New Registration",
     service_number: String(ctx.service_number ?? ""),
     km_target: String(ctx.km_target ?? ""),
     due_date: ctx.due_date ? formatDisplayDate(ctx.due_date) : "",

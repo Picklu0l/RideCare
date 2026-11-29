@@ -24,6 +24,8 @@ import { LoanProgress } from "@/components/loan-progress";
 import { formatRupees } from "@/lib/loan";
 import { daysBetween, formatShortDate, parseISODate } from "@/lib/utils";
 
+const EMI_WINDOW_DAYS = 7;
+
 function formatLongDay(dateStr: string) {
   return new Intl.DateTimeFormat("en-IN", {
     timeZone: "UTC",
@@ -86,7 +88,7 @@ export default function DashboardPage() {
         return daysBetween(today, s.due_date) <= 7;
       }).length,
       emiSoon: db.loans.filter(
-        (l) => l.status === "active" && daysBetween(today, l.next_emi_date) <= 3
+        (l) => l.status === "active" && daysBetween(today, l.next_emi_date) <= EMI_WINDOW_DAYS
       ).length,
     };
   }, [db, today]);
@@ -103,7 +105,7 @@ export default function DashboardPage() {
   const emiSoonAmount = useMemo(
     () =>
       db.loans
-        .filter((l) => l.status === "active" && daysBetween(today, l.next_emi_date) <= 3)
+        .filter((l) => l.status === "active" && daysBetween(today, l.next_emi_date) <= EMI_WINDOW_DAYS)
         .reduce((sum, l) => sum + l.emi_amount, 0),
     [db.loans, today]
   );
@@ -177,15 +179,6 @@ export default function DashboardPage() {
 
     return items.sort((a, b) => a.sortDate.localeCompare(b.sortDate)).slice(0, 6);
   }, [customerMap, db.reminders, db.services, scootyMap, today]);
-
-  const upcoming = useMemo(
-    () =>
-      db.reminders
-        .filter((r) => r.status === "pending" && r.due_date > today && daysBetween(today, r.due_date) <= 7)
-        .sort((a, b) => a.due_date.localeCompare(b.due_date))
-        .slice(0, 5),
-    [db.reminders, today]
-  );
 
   if (loading) {
     return (
@@ -284,7 +277,7 @@ export default function DashboardPage() {
         <StatCard
           label="EMIs coming up"
           value={stats.emiSoon}
-          hint={emiSoonAmount > 0 ? `${formatRupees(emiSoonAmount)} due in 3 days` : "Within the next 3 days"}
+          hint={emiSoonAmount > 0 ? `${formatRupees(emiSoonAmount)} due this week` : "Due within the next 7 days"}
           icon={<Landmark className="h-[18px] w-[18px]" />}
           tone="bg-rose-50 text-rose-700"
         />
@@ -337,7 +330,6 @@ export default function DashboardPage() {
                         {scooty && (
                           <div className="mt-0.5 text-xs text-muted">
                             {scooty.model}
-                            {scooty.reg_no ? ` · ${scooty.reg_no}` : ""}
                           </div>
                         )}
                         <p className="mt-1.5 line-clamp-2 text-[13px] leading-relaxed text-ink-2">
@@ -424,39 +416,6 @@ export default function DashboardPage() {
                         </div>
                         <LoanProgress loan={loan} className="mt-2.5" showPaidCount={false} />
                       </Link>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </Card>
-
-          <Card>
-            <div className="px-5 pb-3 pt-5 sm:px-6 sm:pt-6">
-              <h2 className="font-display text-xl font-semibold tracking-tight">Coming up</h2>
-              <p className="mt-0.5 text-[13px] text-muted">Scheduled for the next 7 days</p>
-            </div>
-            {upcoming.length === 0 ? (
-              <EmptyState title="Quiet week ahead" />
-            ) : (
-              <ul className="divide-y divide-line border-t border-line">
-                {upcoming.map((rem) => {
-                  const customer = customerMap.get(rem.customer_id);
-                  const meta = REMINDER_TYPE_META[rem.type];
-                  return (
-                    <li
-                      key={rem.id}
-                      className="flex items-center justify-between gap-3 px-5 py-3.5 sm:px-6"
-                    >
-                      <div className="min-w-0">
-                        <div className="truncate text-sm font-bold text-ink">
-                          {customer?.name || "Customer"}
-                        </div>
-                        <div className="mt-0.5 truncate text-xs text-muted">{meta.label}</div>
-                      </div>
-                      <span className="shrink-0 rounded-lg bg-surface-2 px-2.5 py-1 text-xs font-bold tabular-nums text-ink-2 ring-1 ring-inset ring-line">
-                        {formatShortDate(rem.due_date)}
-                      </span>
                     </li>
                   );
                 })}

@@ -22,7 +22,6 @@ import {
   PencilLine,
   Phone,
   Plus,
-  Star,
   Trash2,
 } from "lucide-react";
 import { useRideCare } from "@/components/ridecare-provider";
@@ -114,7 +113,6 @@ export default function CustomerDetailPage() {
     addLoan,
     advanceLoanEmi,
     closeLoan,
-    createQuickReminder,
     notify,
   } = useRideCare();
 
@@ -170,7 +168,7 @@ export default function CustomerDetailPage() {
   const [kmAtService, setKmAtService] = useState("");
 
   const [loanModalOpen, setLoanModalOpen] = useState(false);
-  const [loanForm, setLoanForm] = useState(() => initialLoanForm(today));
+  const [loanForm, setLoanForm] = useState(() => initialLoanForm());
 
   const [kmInput, setKmInput] = useState("");
 
@@ -255,18 +253,14 @@ export default function CustomerDetailPage() {
       notify({ title: "Check the loan details", description: problem, variant: "error" });
       return;
     }
+    if (!scooty) return;
     await addLoan({
       ...loanFormToInput(loanForm),
       customer_id: customer.id,
-      scooty_id: scooty?.id || null,
+      scooty_id: scooty.id,
     });
     setLoanModalOpen(false);
-    setLoanForm(initialLoanForm(today));
-  };
-
-  const handleQuickMessage = async (type: "booking_link" | "google_review_service") => {
-    const rem = await createQuickReminder(customer.id, type, scooty?.id);
-    router.push(`/messages?highlight=${rem.id}`);
+    setLoanForm(initialLoanForm());
   };
 
   const modalWillCharge =
@@ -311,16 +305,6 @@ export default function CustomerDetailPage() {
                     <div className="min-w-0">
                       <div className="font-display text-2xl font-semibold leading-tight tracking-tight">
                         {scooty.model}
-                      </div>
-                      <div className="mt-2 flex flex-wrap items-center gap-2">
-                        <span className="rounded-md bg-white px-2.5 py-1 font-mono text-[12.5px] font-bold tracking-wider text-side">
-                          {scooty.reg_no || "REG PENDING"}
-                        </span>
-                        {scooty.chassis_no && (
-                          <span className="font-mono text-[11px] text-[#9d9cbb]">
-                            {scooty.chassis_no}
-                          </span>
-                        )}
                       </div>
                     </div>
                   </div>
@@ -530,20 +514,6 @@ export default function CustomerDetailPage() {
                 {customer.notes}
               </p>
             )}
-            <div className="mt-5 grid grid-cols-1 gap-2 border-t border-line pt-5 sm:grid-cols-2 xl:grid-cols-1">
-              <Button variant="secondary" size="sm" onClick={() => handleQuickMessage("booking_link")}>
-                <MessageSquareText className="h-4 w-4" />
-                Send booking link
-              </Button>
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => handleQuickMessage("google_review_service")}
-              >
-                <Star className="h-4 w-4" />
-                Ask for Google review
-              </Button>
-            </div>
           </Card>
 
           <Card className="p-5 sm:p-6">
@@ -551,7 +521,7 @@ export default function CustomerDetailPage() {
               title="Loan EMI"
               subtitle={loan ? undefined : "No loan on file"}
               action={
-                !loan || loan.status === "closed" ? (
+                scooty && (!loan || loan.status === "closed") ? (
                   <Button size="sm" variant="outline" onClick={() => setLoanModalOpen(true)}>
                     <Plus className="h-4 w-4" />
                     Add
@@ -581,8 +551,8 @@ export default function CustomerDetailPage() {
                 <LoanProgress loan={loan} className="mt-4" />
                 <dl className="mt-4 grid grid-cols-2 gap-3 text-[13px]">
                   <div>
-                    <dt className="text-xs font-semibold text-muted">Started</dt>
-                    <dd className="mt-0.5 font-bold">{formatDisplayDate(loan.start_date)}</dd>
+                    <dt className="text-xs font-semibold text-muted">Started (delivery date)</dt>
+                    <dd className="mt-0.5 font-bold">{scooty ? formatDisplayDate(scooty.delivery_date) : "-"}</dd>
                   </div>
                   <div>
                     <dt className="text-xs font-semibold text-muted">
@@ -825,7 +795,7 @@ export default function CustomerDetailPage() {
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={handleAddLoan} className="space-y-4">
-            <LoanFields idPrefix="l" value={loanForm} onChange={setLoanForm} showPaid />
+            <LoanFields idPrefix="l" value={loanForm} onChange={setLoanForm} />
             <div className="flex justify-end gap-2.5">
               <Button type="button" variant="ghost" onClick={() => setLoanModalOpen(false)}>
                 Cancel

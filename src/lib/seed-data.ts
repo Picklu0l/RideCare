@@ -10,6 +10,7 @@ import type {
 } from "@/types/ridecare";
 import { DEFAULT_TEMPLATES } from "@/lib/templates";
 import { makeActivity } from "@/lib/activity-entry";
+import { buildLoan } from "@/lib/loan";
 import {
   VOID_SERVICE_CHARGE,
   generateScootyServices,
@@ -25,11 +26,8 @@ interface SeedCustomer {
   notes: string;
   scooty: {
     model: string;
-    reg_no: string;
-    chassis_no: string;
     delivery_date: string;
     last_km: number;
-    notes: string;
   };
   services?: Array<
     Partial<Pick<ServiceRecord, "due_date" | "status" | "done_date" | "km_at_service" | "charge">>
@@ -38,9 +36,6 @@ interface SeedCustomer {
     company: string;
     amount: number;
     tenure: number;
-    paid: number;
-    start: string;
-    nextEmi: string;
   };
 }
 
@@ -60,7 +55,6 @@ export function createSeedDatabase(): RideCareDatabase {
     id: "default",
     owner_name: "Biswajit Howladar",
     business_name: "RideCare Motors",
-    owner_phone: "+919830011223",
     sender_email: "ridecare.motors@gmail.com",
     google_review_link: "https://g.page/r/ridecare-motors/review",
     booking_link: "https://ridecare-motors.example.com/book",
@@ -89,19 +83,13 @@ export function createSeedDatabase(): RideCareDatabase {
       notes: "Delivered today. Prefers WhatsApp in Bengali.",
       scooty: {
         model: "TVS Ntorq 125",
-        reg_no: "WB 08 K 5520",
-        chassis_no: "MD626EG58P1L91034",
         delivery_date: today,
         last_km: 4,
-        notes: "Race XP · Nardo Grey",
       },
       loan: {
         company: "Bajaj Finance",
         amount: 3850,
         tenure: 24,
-        paid: 0,
-        start: today,
-        nextEmi: addDays(today, 24),
       },
     },
     {
@@ -112,19 +100,13 @@ export function createSeedDatabase(): RideCareDatabase {
       notes: "Prefers a Bengali voice note follow-up.",
       scooty: {
         model: "Bajaj Chetak 2903",
-        reg_no: "WB 12 BM 6045",
-        chassis_no: "MD2B72BX0RCM31004",
         delivery_date: addDays(today, -3),
         last_km: 42,
-        notes: "Indigo Metallic",
       },
       loan: {
         company: "Akasa Finance",
         amount: 4200,
         tenure: 18,
-        paid: 0,
-        start: addDays(today, -3),
-        nextEmi: addDays(today, 3),
       },
     },
     {
@@ -135,20 +117,14 @@ export function createSeedDatabase(): RideCareDatabase {
       notes: "Prefers Saturday morning slot. Regular on maintenance.",
       scooty: {
         model: "Honda Activa 6G",
-        reg_no: "WB 02 AQ 4821",
-        chassis_no: "ME4JF505AMK112233",
         delivery_date: soon.delivery,
         last_km: 455,
-        notes: "Matte Axis Grey · Guard fitted",
       },
       services: [{ due_date: soon.due }],
       loan: {
         company: "Bajaj Finance",
         amount: 3200,
         tenure: 12,
-        paid: 2,
-        start: addMonthsSafe(addDays(today, 1), -3),
-        nextEmi: addDays(today, 1),
       },
     },
     {
@@ -159,20 +135,14 @@ export function createSeedDatabase(): RideCareDatabase {
       notes: "Free service falls today. Confirm slot on WhatsApp.",
       scooty: {
         model: "TVS Jupiter 125",
-        reg_no: "WB 06 T 9104",
-        chassis_no: "MD626BG49N1K88210",
         delivery_date: dueToday.delivery,
         last_km: 512,
-        notes: "Dawn Orange",
       },
       services: [{ due_date: dueToday.due }],
       loan: {
         company: "Akasa Finance",
         amount: 5100,
         tenure: 12,
-        paid: 11,
-        start: addMonthsSafe(today, -11),
-        nextEmi: today,
       },
     },
     {
@@ -183,11 +153,8 @@ export function createSeedDatabase(): RideCareDatabase {
       notes: "No email. Reach via WhatsApp or SMS.",
       scooty: {
         model: "Suzuki Access 125",
-        reg_no: "WB 24 AC 3319",
-        chassis_no: "MB8DP11ALN8300412",
         delivery_date: lastGrace.delivery,
         last_km: 560,
-        notes: "Pearl Mirage White",
       },
       services: [{ due_date: lastGrace.due }],
     },
@@ -199,11 +166,8 @@ export function createSeedDatabase(): RideCareDatabase {
       notes: "Missed the free service window. Very responsive on email.",
       scooty: {
         model: "Ather Rizta Z",
-        reg_no: "WB 02 AS 7740",
-        chassis_no: "MYHA8200ZRK004819",
         delivery_date: justVoid.delivery,
         last_km: 640,
-        notes: "Siachen White · Pro Pack",
       },
       services: [{ due_date: justVoid.due }],
     },
@@ -215,11 +179,8 @@ export function createSeedDatabase(): RideCareDatabase {
       notes: "Came in for service #1 yesterday.",
       scooty: {
         model: "Hero Pleasure+ Xtec",
-        reg_no: "WB 02 AT 1192",
-        chassis_no: "MBLJAW210PGK77102",
         delivery_date: doneYesterday.delivery,
         last_km: 520,
-        notes: "Pearl Silver White",
       },
       services: [
         {
@@ -238,11 +199,8 @@ export function createSeedDatabase(): RideCareDatabase {
       notes: "Service #1 done two days ago.",
       scooty: {
         model: "Honda Dio",
-        reg_no: "WB 04 AG 2208",
-        chassis_no: "ME4JK49CPNK300518",
         delivery_date: doneTwoDays.delivery,
         last_km: 505,
-        notes: "Sports Red",
       },
       services: [
         {
@@ -261,11 +219,8 @@ export function createSeedDatabase(): RideCareDatabase {
       notes: "Service #1 lapsed (Rs 100). Service #2 in grace period.",
       scooty: {
         model: "Yamaha Fascino 125",
-        reg_no: "WB 74 BC 8812",
-        chassis_no: "ME1SEK1HXN2005533",
         delivery_date: addMonthsSafe(olderVoid.due, -1),
         last_km: 980,
-        notes: "Matte Black",
       },
       services: [
         { due_date: olderVoid.due, status: "void", charge: VOID_SERVICE_CHARGE },
@@ -322,38 +277,13 @@ export function createSeedDatabase(): RideCareDatabase {
     }
 
     if (seed.loan) {
-      for (let i = 1; i <= Math.min(seed.loan.paid, 3); i += 1) {
-        const emiNo = seed.loan.paid - i + 1;
-        const when = addMonthsSafe(seed.loan.nextEmi, -i);
-        activity.push(
-          makeActivity(
-            {
-              customer_id: customer.id,
-              scooty_id: scooty.id,
-              kind: "emi_paid",
-              title: `EMI ${emiNo} of ${seed.loan.tenure} paid`,
-              detail: `${seed.loan.company} · ₹${seed.loan.amount.toLocaleString("en-IN")} · due ${when}`,
-            },
-            `${when}T12:00:00.000Z`
-          )
-        );
-      }
-      const emiDay = Number(seed.loan.nextEmi.slice(8, 10));
-      loans.push({
-        id: `loan-${n}`,
-        customer_id: customer.id,
-        scooty_id: scooty.id,
-        company: seed.loan.company,
-        loan_ref_id: "",
-        emi_amount: seed.loan.amount,
-        tenure_months: seed.loan.tenure,
-        emis_paid: seed.loan.paid,
-        start_date: seed.loan.start,
-        emi_day: emiDay,
-        next_emi_date: seed.loan.nextEmi,
-        status: "active",
-        created_at: scooty.created_at,
-      });
+      loans.push(
+        buildLoan(
+          { id: `loan-${n}`, customer_id: customer.id, scooty_id: scooty.id, created_at: scooty.created_at },
+          { company: seed.loan.company, emi_amount: seed.loan.amount, tenure_months: seed.loan.tenure },
+          scooty.delivery_date
+        )
+      );
     }
   });
 

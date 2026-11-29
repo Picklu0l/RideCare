@@ -6,15 +6,15 @@ Single-owner PWA to track scooty deliveries, 3 free services (with 10-day grace 
 
 ## Features (Version 1)
 
-- **Dashboard (`/`)**: Today's message count, customers, deliveries this month, services to watch, EMIs coming up, and a "Needs attention" / "Coming up" view.
-- **Add Delivery**: One form creates the customer and their single scooty (name, phone, email, model, delivery date, optional loan: Bajaj Finance / Akasa Finance / other, EMI amount, tenure, start date and next EMI date). It also schedules the 3 free services (`+1m / 500 km`, `+2m / 1000 km`, `+3m / 1500 km`) and every reminder below. There is no separate "Add Customer" step.
+- **Dashboard (`/`)**: Today's message count, customers, deliveries this month, services to watch, EMIs coming up, and a "Needs attention" view.
+- **Add Delivery**: One form creates the customer and their single scooty (name, phone, email, model, delivery date, optional loan: Bajaj Finance or Akasa Finance, EMI amount and tenure). It also schedules the 3 free services (`+1m / 500 km`, `+2m / 1000 km`, `+3m / 1500 km`) and every reminder below. There is no separate "Add Customer" step.
 - **One scooty per customer**: the customer page shows that scooty, its 3-step service timeline (Mark done / Mark paid ₹100), the loan EMI, contact details and message history. Migration `003_one_scooty_per_customer.sql` enforces this in Postgres.
 - **Messages (`/messages`)**: Every reminder on its own date, grouped by day and then by customer. Tabs: To send, Opened, Upcoming, Done, All. Each message shows English first and বাংলা second, with `WhatsApp`, `SMS`, `Email`, `Mark sent`, `Skip` and inline editing. Tapping WhatsApp or SMS marks that reminder as opened today (it moves to Opened and is not listed as unsent again); `Mark sent` still closes it. When a customer has two or more pending reminders on the same day, `Combine into one` offers a single English + বাংলা message with its own WhatsApp, SMS and `Mark all sent` buttons.
-- **Automatic daily check**: runs when the app opens (and again when a new day starts while it is open) and from the daily route `/api/cron/daily`. It marks services past the 10-day grace as `void` with a ₹100 charge, rolls loan EMI dates forward, and creates any missing reminder rows. It is idempotent. A manual "Run daily check now" button lives in Settings only.
-- **Loans**: company (Bajaj Finance, Akasa Finance or a typed other), EMI amount in rupees, tenure in months, start date and next EMI date. The dashboard, customers list, customer page and Messages show the company, amount and progress such as `EMI 3 of 12`. EMI reminders (3 days before, 1 day before, on the date) include the amount, company and progress in English then বাংলা. "Mark EMI paid" on the customer page counts an EMI early.
+- **Automatic daily check**: runs when the app opens (and again when a new day starts while it is open) and from the daily route `/api/cron/daily`. It marks services past the 10-day grace as `void` with a ₹100 charge, rolls loan EMI dates forward, and creates any missing reminder rows. It is idempotent.
+- **Loans**: company (Bajaj Finance or Akasa Finance), EMI amount in rupees and tenure in months. The loan starts on the delivery date. The EMI date is fixed by company: Bajaj Finance is the 1st of every month, Akasa Finance the 5th (`FINANCE_COMPANIES` in `src/lib/config.ts`). The first EMI is the first such date after delivery. The dashboard, customers list, customer page and Messages show the company, amount and progress such as `EMI 3 of 12`. One EMI reminder per EMI goes out `EMI_REMINDER_DAYS_BEFORE` days before the EMI date (3, set in `src/lib/config.ts`), with the amount, company and progress in English then বাংলা. "Mark EMI paid" on the customer page counts an EMI early.
 - **Odometer and activity**: on the customer page, set the current km. The last km and its date are shown. If the km reaches 500 / 1000 / 1500 before the month date, that free service becomes due immediately. The Activity card lists delivery, service done, service lapsed, odometer updates, loan events and messages sent in time order.
-- **Reminder schedule**: delivery thank-you (day 0), Google review (+3 days), free service reminder (7 days before, on the due day, last grace day), void / ₹100 notice (day after grace ends), booking link (on the due day), EMI reminders (3 days, 1 day, on the EMI date), service feedback (day after service) and Google review (2 days after service).
-- **Settings (`/settings`)**: Showroom details, Google Review & booking links, editable EN + বাংলা templates for all reminder types.
+- **Reminder schedule**: delivery thank-you (day 0), Google review (+3 days), free service reminder (7 days before, on the due day, last grace day), void / ₹100 notice (day after grace ends), booking link (on the due day), EMI reminder (3 days before the EMI date), service feedback (day after service) and Google review (2 days after service).
+- **Settings (`/settings`)**: Showroom details, Google review and booking links, editable EN + বাংলা templates for all reminder types.
 - **PWA**: Installable on Android, iOS (Add to Home Screen), and desktop (`public/manifest.json` + `public/sw.js`).
 - **Dual Mode**: Runs out-of-the-box in **Local Seed / Demo Mode** when Supabase environment variables are absent, or with full **Supabase Postgres + Auth + Realtime** in production.
 
@@ -29,7 +29,7 @@ npm install
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000). Without Supabase keys in `.env.local`, RideCare boots in **Local Demo Mode** using persisted JSON state (`/tmp/ridecare-v1-local-db.json`) preloaded with sample customers, scooties, services, loans, and EN+BN reminders. You can reset the sample data anytime from **Settings → Reset demo data**.
+Open [http://localhost:3000](http://localhost:3000). Without Supabase keys in `.env.local`, RideCare boots in **Local Demo Mode** using persisted JSON state (`/tmp/ridecare-v1-local-db.json`) preloaded with sample customers, scooties, services, loans, and EN+BN reminders.
 
 ---
 
@@ -40,9 +40,9 @@ Open [http://localhost:3000](http://localhost:3000). Without Supabase keys in `.
    - `supabase/migrations/001_initial_schema.sql` — creates all tables (`owner_config`, `customers`, `scooties`, `services`, `loans`, `reminders`, `templates`, `settings`), indexes, single-owner RLS policies (`is_ridecare_owner()`), and enables Supabase Realtime.
    - `supabase/migrations/002_seed_templates_and_settings.sql` — inserts the 12 default English + Bengali templates and default settings row.
    - `supabase/migrations/003_one_scooty_per_customer.sql` — enforces one scooty per customer (unique index).
-   - `supabase/migrations/004_loan_emi_tracking.sql` — adds loan EMI amount, tenure, paid count and start date, and updates the EMI message templates.
+   - `supabase/migrations/004_loan_emi_tracking.sql` — adds loan EMI amount, tenure and paid count, and the EMI message templates.
    - `supabase/migrations/005_activity_odometer_opened.sql` — adds the odometer date, early km-based service flag, opened WhatsApp/SMS columns on reminders and the `activity_log` table.
-   - *(Optional)* `supabase/seed.sql` — inserts 3 sample customers/scooties if you want starter data.
+   - `supabase/migrations/006_cleanup_loans_reg_emi_reminder.sql` — drops registration and chassis numbers and other unused columns, aligns active loans to the company EMI day, and replaces the three EMI reminders with one.
 3. **Create the single owner account**:
    - Go to **Authentication → Users → Add user → Create new user** (enter your owner email + password and confirm user).
    - The trigger `on_auth_user_created_claim_owner` automatically inserts this first user into `public.owner_config`. All RLS policies verify `auth.uid()` matches `owner_config`.
@@ -84,7 +84,6 @@ RideCare sends emails through Gmail SMTP (`smtp.gmail.com:465`) via `nodemailer`
    - `GMAIL_USER`
    - `GMAIL_APP_PASSWORD`
    - `CRON_SECRET` (generate a strong random string, e.g. `openssl rand -hex 32`)
-   - `NEXT_PUBLIC_APP_URL` (`https://your-app.vercel.app`)
 3. `vercel.json` configures Vercel Cron to call `/api/cron/daily` daily at `0 3 * * *` UTC (`08:30 AM IST`):
    - Automatically voids pending services past their 10-day grace period (`status = 'void'`, `charge = 100`).
    - Loans: each EMI date that has passed counts one EMI as paid and rolls the next date forward one month. When the paid count reaches the tenure the loan becomes `closed` and its EMI reminders stop.

@@ -568,7 +568,6 @@ function MessagesContent() {
                               {scooty && (
                                 <span className="font-semibold text-ink-2">
                                   {scooty.model}
-                                  {scooty.reg_no ? ` · ${scooty.reg_no}` : ""}
                                 </span>
                               )}
                                 <span>{customer?.phone || "No phone"}</span>

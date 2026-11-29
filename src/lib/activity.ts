@@ -114,7 +114,7 @@ export function buildTimeline(db: RideCareDatabase, customerId: string): Timelin
       hasTime: false,
       kind: "delivery",
       title: `${sc.model} delivered`,
-      detail: sc.reg_no ? `Reg. ${sc.reg_no}` : "Registration pending",
+      detail: "Three free services scheduled",
     });
   }
 

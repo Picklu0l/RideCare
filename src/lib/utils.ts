@@ -60,22 +60,6 @@ export function addMonthsSafe(dateStr: string, months: number): string {
   return toISODate(dt);
 }
 
-export function nextMonthlyDateForDay(fromDateStr: string, emiDay: number): string {
-  const base = parseISODate(fromDateStr);
-  const y = base.getUTCFullYear();
-  const m = base.getUTCMonth();
-  const lastDayCurrent = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
-  const candidateCurrent = toISODate(new Date(Date.UTC(y, m, Math.min(emiDay, lastDayCurrent))));
-  if (candidateCurrent >= fromDateStr) {
-    return candidateCurrent;
-  }
-  const nextMonth = new Date(Date.UTC(y, m + 1, 1));
-  const ny = nextMonth.getUTCFullYear();
-  const nm = nextMonth.getUTCMonth();
-  const lastDayNext = new Date(Date.UTC(ny, nm + 1, 0)).getUTCDate();
-  return toISODate(new Date(Date.UTC(ny, nm, Math.min(emiDay, lastDayNext))));
-}
-
 export function daysBetween(fromDateStr: string, toDateStr: string): number {
   const msPerDay = 86_400_000;
   const from = parseISODate(fromDateStr).getTime();
@@ -105,7 +89,7 @@ export function formatShortDate(dateStr: string | null | undefined): string {
   return shortDateFormatter.format(parseISODate(dateStr));
 }
 
-export function normalizeIndianPhone(phone: string): string {
+function normalizeIndianPhone(phone: string): string {
   const digits = phone.replace(/\D/g, "");
   if (digits.length === 10) return `91${digits}`;
   if (digits.startsWith("0") && digits.length === 11) return `91${digits.slice(1)}`;

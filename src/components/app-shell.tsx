@@ -11,7 +11,6 @@ import {
   LogOut,
   MessageSquareText,
   Plus,
-  RefreshCw,
   Settings,
   Users,
   X,
@@ -44,8 +43,7 @@ function BrandMark({ size = "md" }: { size?: "sm" | "md" }) {
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { db, today, syncing, mode, toasts, dismissToast, openAddDelivery, refresh } =
-    useRideCare();
+  const { db, today, mode, toasts, dismissToast, openAddDelivery } = useRideCare();
 
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
 
@@ -209,14 +207,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 {mode === "supabase" ? "Live sync" : "Demo data"}
               </span>
             </div>
-            <button
-              type="button"
-              onClick={() => refresh()}
-              title="Sync now"
-              className="-my-1.5 -mr-1.5 hidden h-11 w-11 cursor-pointer items-center justify-center rounded-lg text-[#8f8eae] hover:text-white lg:flex"
-            >
-              <RefreshCw className={cn("h-3.5 w-3.5", syncing && "animate-spin text-accent")} />
-            </button>
           </div>
           {mode === "supabase" && (
             <button

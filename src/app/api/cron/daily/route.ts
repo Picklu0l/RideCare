@@ -82,7 +82,6 @@ async function handleCron(request: NextRequest) {
         id: "default",
         owner_name: "Owner",
         business_name: "RideCare Motors",
-        owner_phone: "",
         sender_email: "",
         google_review_link: "",
         booking_link: "",

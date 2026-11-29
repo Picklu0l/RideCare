@@ -16,7 +16,7 @@ import {
   runDailyMaintenance,
   type MaintenanceResult,
 } from "@/lib/schedule";
-import { DEFAULT_TEMPLATES, renderBilingualMessage } from "@/lib/templates";
+import { DEFAULT_TEMPLATES } from "@/lib/templates";
 import { applyOdometer } from "@/lib/activity";
 import { makeActivity } from "@/lib/activity-entry";
 import { advanceLoanOneCycle, buildLoan, formatRupees, loanProgressLabel } from "@/lib/loan";
@@ -49,29 +49,14 @@ export interface ToastMessage {
   variant?: "default" | "success" | "error";
 }
 
-export interface CronRunResponse {
-  ok: boolean;
-  mode: "supabase" | "demo";
-  date: string;
-  voidedServicesCount: number;
-  rolledLoansCount: number;
-  generatedRemindersCount: number;
-  gmailConfigured: boolean;
-  emailsSent: number;
-  emailsSkippedNoAddress: number;
-  emailErrors: string[];
-}
-
 interface RideCareContextValue {
   db: RideCareDatabase;
   loading: boolean;
-  syncing: boolean;
   mode: "supabase" | "demo";
   today: string;
   toasts: ToastMessage[];
   dismissToast: (id: string) => void;
   notify: (toast: Omit<ToastMessage, "id">) => void;
-  refresh: () => Promise<void>;
   addDelivery: (input: AddDeliveryInput) => Promise<{ customerId: string; scootyId: string }>;
   runAutoCheck: () => Promise<void>;
   updateCustomer: (
@@ -84,7 +69,7 @@ interface RideCareContextValue {
     serviceId: string,
     opts: { doneDate: string; kmAtService: number; markPaid?: boolean }
   ) => Promise<void>;
-  addLoan: (input: NewLoanInput & { customer_id: string; scooty_id: string | null }) => Promise<void>;
+  addLoan: (input: NewLoanInput & { customer_id: string; scooty_id: string }) => Promise<void>;
   advanceLoanEmi: (loanId: string) => Promise<void>;
   closeLoan: (loanId: string) => Promise<void>;
   updateReminderText: (id: string, messageText: string) => Promise<void>;
@@ -100,18 +85,12 @@ interface RideCareContextValue {
   ) => Promise<void>;
   markRemindersOpened: (ids: string[], channel: "whatsapp" | "sms") => Promise<void>;
   sendReminderEmail: (id: string) => Promise<void>;
-  createQuickReminder: (
-    customerId: string,
-    type: ReminderType,
-    scootyId?: string
-  ) => Promise<Reminder>;
   updateSettings: (
     patch: Partial<
       Pick<
         AppSettings,
         | "owner_name"
         | "business_name"
-        | "owner_phone"
         | "sender_email"
         | "google_review_link"
         | "booking_link"
@@ -119,8 +98,6 @@ interface RideCareContextValue {
     >
   ) => Promise<void>;
   updateTemplate: (type: ReminderType, textEn: string, textBn: string) => Promise<void>;
-  runDailyCron: () => Promise<CronRunResponse | null>;
-  resetDemoData: () => Promise<void>;
   addDeliveryOpen: boolean;
   setAddDeliveryOpen: (open: boolean) => void;
   openAddDelivery: () => void;
@@ -138,7 +115,6 @@ const EMPTY_DB: RideCareDatabase = {
     id: "default",
     owner_name: "Owner",
     business_name: "RideCare Motors",
-    owner_phone: "",
     sender_email: "",
     google_review_link: "",
     booking_link: "",
@@ -154,7 +130,6 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
 
   const [db, setDb] = useState<RideCareDatabase>(EMPTY_DB);
   const [loading, setLoading] = useState(true);
-  const [syncing, setSyncing] = useState(false);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [addDeliveryOpen, setAddDeliveryOpen] = useState(false);
 
@@ -182,11 +157,7 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
   );
 
   const fetchDatabase = useCallback(
-    async (silent = false) => {
-      if (silent) {
-        await Promise.resolve();
-        setSyncing(true);
-      }
+    async () => {
       try {
         if (!supabaseMode) {
           const res = await fetch("/api/local-db", { cache: "no-store" });
@@ -241,7 +212,6 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
         console.error("RideCare sync error:", err);
       } finally {
         setLoading(false);
-        setSyncing(false);
       }
     },
     [supabaseMode]
@@ -279,14 +249,14 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     void Promise.resolve().then(async () => {
       await runAutoCheck();
-      await fetchDatabase(false);
+      await fetchDatabase();
     });
 
     const syncOnReturn = async () => {
       if (lastCheckRef.current !== todayISO()) {
         await runAutoCheck();
       }
-      await fetchDatabase(true);
+      await fetchDatabase();
     };
     const onFocus = () => {
       void syncOnReturn();
@@ -310,7 +280,7 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
           "postgres_changes",
           { event: "*", schema: "public" },
           () => {
-            fetchDatabase(true);
+            fetchDatabase();
           }
         )
         .subscribe();
@@ -320,7 +290,7 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
     } else if (typeof BroadcastChannel !== "undefined") {
       const bc = new BroadcastChannel("ridecare-local-sync");
       bc.onmessage = () => {
-        fetchDatabase(true);
+        fetchDatabase();
       };
       cleanupRealtime = () => bc.close();
     }
@@ -381,11 +351,8 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
         id: generateUuid(),
         customer_id: customer.id,
         model: input.model.trim(),
-        reg_no: (input.reg_no || "").trim().toUpperCase(),
-        chassis_no: (input.chassis_no || "").trim().toUpperCase(),
         delivery_date: input.delivery_date,
         last_km: 0,
-        notes: "",
         created_at: nowIso,
       };
 
@@ -395,7 +362,8 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
       if (input.hasLoan && input.loan) {
         newLoan = buildLoan(
           { id: generateUuid(), customer_id: customer.id, scooty_id: scooty.id, created_at: nowIso },
-          input.loan
+          input.loan,
+          scooty.delivery_date
         );
       }
 
@@ -610,8 +578,10 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
   );
 
   const addLoan = useCallback(
-    async (input: NewLoanInput & { customer_id: string; scooty_id: string | null }) => {
+    async (input: NewLoanInput & { customer_id: string; scooty_id: string }) => {
       const current = dbRef.current;
+      const scooty = current.scooties.find((s) => s.id === input.scooty_id);
+      if (!scooty) throw new Error("Scooty not found");
       const loan = buildLoan(
         {
           id: generateUuid(),
@@ -619,7 +589,8 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
           scooty_id: input.scooty_id,
           created_at: new Date().toISOString(),
         },
-        input
+        input,
+        scooty.delivery_date
       );
 
       const loanEntry = makeActivity({
@@ -627,7 +598,7 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
         scooty_id: loan.scooty_id,
         kind: "loan_added",
         title: `${loan.company} loan added`,
-        detail: `${formatRupees(loan.emi_amount)} a month for ${loan.tenure_months} months, ${loan.emis_paid} paid already`,
+        detail: `${formatRupees(loan.emi_amount)} a month for ${loan.tenure_months} months`,
       });
       const candidate: RideCareDatabase = {
         ...current,
@@ -894,57 +865,6 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
     [notify]
   );
 
-  const createQuickReminder = useCallback(
-    async (customerId: string, type: ReminderType, scootyId?: string) => {
-      const current = dbRef.current;
-      const customer = current.customers.find((c) => c.id === customerId);
-      if (!customer) throw new Error("Customer not found");
-      const scooty = scootyId
-        ? current.scooties.find((s) => s.id === scootyId)
-        : current.scooties.find((s) => s.customer_id === customerId);
-
-      const reminder: Reminder = {
-        id: generateUuid(),
-        customer_id: customerId,
-        type,
-        ref_id: null, // Manual quick reminder; don't collide with cron dedupe index
-        due_date: today,
-        status: "pending",
-        channel: null,
-        sent_at: null,
-        message_text: renderBilingualMessage(current.templates, type, {
-          customer_name: customer.name,
-          model: scooty?.model || "Scooty",
-          reg_no: scooty?.reg_no || "",
-          settings: current.settings,
-        }),
-        created_at: new Date().toISOString(),
-      };
-
-      const nextDb: RideCareDatabase = {
-        ...current,
-        reminders: [reminder, ...current.reminders],
-      };
-
-      if (!supabaseMode) {
-        await persistLocalDb(nextDb);
-      } else {
-        setDb(nextDb);
-        const supabase = createSupabaseBrowserClient();
-        const { error } = await supabase.from("reminders").insert(reminder);
-        if (error) throw error;
-      }
-
-      notify({
-        title: "Message created",
-        description: "Ready to send in Messages.",
-        variant: "success",
-      });
-      return reminder;
-    },
-    [notify, persistLocalDb, supabaseMode, today]
-  );
-
   const updateSettings = useCallback(
     async (
       patch: Partial<
@@ -952,8 +872,7 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
           AppSettings,
           | "owner_name"
           | "business_name"
-          | "owner_phone"
-          | "sender_email"
+            | "sender_email"
           | "google_review_link"
           | "booking_link"
         >
@@ -1009,60 +928,14 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
     [notify, persistLocalDb, supabaseMode]
   );
 
-  const runDailyCron = useCallback(async (): Promise<CronRunResponse | null> => {
-    setSyncing(true);
-    try {
-      const res = await fetch("/api/cron/daily", { method: "POST" });
-      const data = (await res.json()) as CronRunResponse & { error?: string };
-      if (!res.ok) {
-        notify({
-          title: "Daily check failed",
-          description: data.error || "Unable to run cron check.",
-          variant: "error",
-        });
-        return null;
-      }
-      await fetchDatabase(true);
-      notify({
-        title: "Daily check complete",
-        description: `Generated ${data.generatedRemindersCount} reminders · Voided ${data.voidedServicesCount} services · Sent ${data.emailsSent} emails.`,
-        variant: "success",
-      });
-      return data;
-    } finally {
-      setSyncing(false);
-    }
-  }, [fetchDatabase, notify]);
-
-  const resetDemoData = useCallback(async () => {
-    if (supabaseMode) return;
-    setSyncing(true);
-    try {
-      const res = await fetch("/api/local-db", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "reset" }),
-      });
-      if (res.ok) {
-        const fresh = (await res.json()) as RideCareDatabase;
-        setDb(fresh);
-        notify({ title: "Demo data reset", variant: "success" });
-      }
-    } finally {
-      setSyncing(false);
-    }
-  }, [notify, supabaseMode]);
-
   const value: RideCareContextValue = {
     db,
     loading,
-    syncing,
     mode,
     today,
     toasts,
     dismissToast,
     notify,
-    refresh: () => fetchDatabase(true),
     addDelivery,
     runAutoCheck,
     updateCustomer,
@@ -1077,11 +950,8 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
     markRemindersStatus,
     markRemindersOpened,
     sendReminderEmail,
-    createQuickReminder,
     updateSettings,
     updateTemplate,
-    runDailyCron,
-    resetDemoData,
     addDeliveryOpen,
     setAddDeliveryOpen,
     openAddDelivery,
