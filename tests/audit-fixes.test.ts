@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 
 import { effectiveSenderEmail, isPlaceholderEmail } from "@/lib/utils";
 import { fetchAllPages } from "@/lib/supabase/paginate";
+import { runDailyCheckin } from "@/lib/daily-checkin";
+import type { PushStore, StoredPushSubscription } from "@/lib/push-store";
 
 test("H1: seeded placeholder sender_email is ignored and falls back to GMAIL_USER", () => {
   assert.equal(isPlaceholderEmail(""), true);
@@ -53,4 +55,46 @@ test("H2: fetchAllPages reads past PostgREST 1,000-row cap cleanly", async () =>
       : { data: null, error: { message: "boom" } }
   );
   assert.equal(errRes.error?.message, "boom");
+});
+
+test("H3: daily check-in uses a date-scoped notification tag so each day alerts cleanly", async () => {
+  const subs: StoredPushSubscription[] = [
+    { endpoint: "https://push.example/1", p256dh: "k", auth: "a", user_agent: "test" },
+  ];
+  const store: PushStore = {
+    list: async () => subs,
+    save: async (sub) => {
+      subs.push(sub);
+    },
+    remove: async () => {},
+    touch: async () => {},
+  };
+  let sentTag = "";
+  const res = await runDailyCheckin({
+    store,
+    reminders: [
+      {
+        id: "r1",
+        customer_id: "c1",
+        ref_id: "s1",
+        type: "service_due",
+        due_date: "2026-11-29",
+        status: "pending",
+        channel: null,
+        sent_at: null,
+        message_text: "hi",
+        created_at: "2026-11-29T00:00:00Z",
+      },
+    ],
+    today: "2026-11-29",
+    origin: "https://ridecare-beta.vercel.app",
+    emailFallbackEnabled: false,
+    pushConfigured: true,
+    pushSender: async (_sub, body) => {
+      const parsed = JSON.parse(body) as { tag?: string };
+      sentTag = parsed.tag || "";
+    },
+  });
+  assert.equal(res.push.sent, 1);
+  assert.equal(sentTag, "ridecare-daily-2026-11-29");
 });

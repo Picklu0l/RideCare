@@ -284,7 +284,17 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
       const {
         data: { session },
       } = await supabase.auth.getSession();
-      if (!session) return;
+      if (!session) {
+        const isOnline = typeof navigator === "undefined" || navigator.onLine !== false;
+        if (isOnline) {
+          clearOfflineCache();
+          setLoading(false);
+          if (typeof window !== "undefined" && window.location.pathname !== "/login") {
+            window.location.replace("/login");
+          }
+        }
+        return;
+      }
 
       const [
         { data: customers, error: custErr },

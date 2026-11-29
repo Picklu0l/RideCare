@@ -99,7 +99,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     };
     window.addEventListener("beforeinstallprompt", handleBeforeInstall);
     const handleWorkerMessage = (event: MessageEvent) => {
-      if (event.data?.type === "auth-required") router.replace("/login");
+      if (event.data?.type === "auth-required") {
+        clearOfflineCache();
+        router.replace("/login");
+      }
     };
     navigator.serviceWorker?.addEventListener("message", handleWorkerMessage);
     return () => {

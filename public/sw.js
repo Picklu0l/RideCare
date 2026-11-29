@@ -4,6 +4,10 @@ const STATIC_ASSETS = ["/manifest.json", "/icons/icon-192.png", "/icons/icon-512
 const APP_ROUTES = ["/", "/customers", "/messages", "/reports", "/settings"];
 const MAX_STATIC_ENTRIES = 160;
 
+function isAppRoute(pathname) {
+  return APP_ROUTES.includes(pathname) || /^\/customers\/[^/]+(\/receipt)?$/.test(pathname);
+}
+
 self.addEventListener("install", (event) => {
   event.waitUntil(
     caches
@@ -73,6 +77,9 @@ async function appPage(event, url) {
 async function otherPage(request, url) {
   try {
     const response = await fetch(request);
+    if (response.type === "opaqueredirect") {
+      await notifySignedOut();
+    }
     return response;
   } catch {
     const cache = await caches.open(CACHE_NAME);
@@ -126,7 +133,7 @@ self.addEventListener("fetch", (event) => {
   if (request.mode === "navigate") {
     if (url.pathname === "/login") return;
     event.respondWith(
-      APP_ROUTES.includes(url.pathname) ? appPage(event, url) : otherPage(request, url)
+      isAppRoute(url.pathname) ? appPage(event, url) : otherPage(request, url)
     );
     return;
   }
@@ -154,8 +161,8 @@ self.addEventListener("push", (event) => {
       body: payload.body || "Open RideCare to see today's reminders.",
       icon: "/icons/icon-192.png",
       badge: "/icons/icon-192.png",
-      tag: payload.tag || "ridecare-daily",
-      renotify: false,
+      tag: payload.tag || `ridecare-daily-${new Date().toISOString().slice(0, 10)}`,
+      renotify: true,
       data: { url: payload.url || "/messages" },
     })
   );

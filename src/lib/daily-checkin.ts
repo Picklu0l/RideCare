@@ -39,7 +39,12 @@ export async function runDailyCheckin(deps: CheckinDeps): Promise<CheckinResult>
     try {
       push = await sendPushToAll(
         deps.store,
-        { title: summary.title, body: summary.body, url: summary.url, tag: "ridecare-daily" },
+        {
+          title: summary.title,
+          body: summary.body,
+          url: summary.url,
+          tag: `ridecare-daily-${deps.today}`,
+        },
         deps.pushSender
       );
     } catch {
