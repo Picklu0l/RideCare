@@ -4,7 +4,7 @@ import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { verifyRideCareOwner } from "@/lib/supabase/owner";
 import { readLocalDb, writeLocalDb } from "@/lib/local-db";
-import { getReminderMeta } from "@/lib/templates";
+import { emailSubjectFor } from "@/lib/templates";
 import { withChannelUsed } from "@/lib/reminder-channels";
 
 export const maxDuration = 60;
@@ -89,12 +89,7 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: "Message text is required." }, { status: 400 });
       }
 
-      const meta = getReminderMeta(first.type);
-      const subject =
-        body.subject ||
-        (rows.length > 1
-          ? `${businessName} — ${rows.length} updates`
-          : `${businessName} — ${meta.label}`);
+      const subject = body.subject || emailSubjectFor(first.type, businessName, rows.length);
 
       const mailRes = await sendRideCareEmail({
         to: recipient,
@@ -154,12 +149,8 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Message text is required." }, { status: 400 });
     }
 
-    const meta = getReminderMeta(first.type);
     const subject =
-      body.subject ||
-      (targets.length > 1
-        ? `${db.settings.business_name} — ${targets.length} updates`
-        : `${db.settings.business_name} — ${meta.label}`);
+      body.subject || emailSubjectFor(first.type, db.settings.business_name, targets.length);
 
     const mailRes = await sendRideCareEmail({
       to: recipient,

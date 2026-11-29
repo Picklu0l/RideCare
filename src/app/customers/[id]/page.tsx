@@ -609,7 +609,7 @@ export default function CustomerDetailPage() {
                       Call
                     </a>
                     <a
-                      href={buildWhatsAppUrl(customer.phone, `Hello ${customer.name},`)}
+                      href={buildWhatsAppUrl(customer.phone, `Hi ${customer.name} 😊`)}
                       target="_blank"
                       rel="noreferrer"
                       className="inline-flex h-9 items-center gap-1.5 rounded-lg pointer-coarse:h-11 bg-emerald-600 px-3 text-xs font-semibold text-white hover:bg-emerald-700"

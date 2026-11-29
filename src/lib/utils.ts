@@ -158,3 +158,30 @@ export function isPlaceholderLink(url: string | null | undefined): boolean {
     clean === "https://g.page/review"
   );
 }
+
+const GSM7_BASIC =
+  "@£$¥èéùìòÇ\nØø\rÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ !\"#¤%&'()*+,-./0123456789:;<=>?¡ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÑÜ§¿abcdefghijklmnopqrstuvwxyzäöñüà";
+const GSM7_EXTENDED = "^{}\\[~]|€\f";
+
+/**
+ * Estimates how an SMS body is billed. Text that is not fully GSM-7 (any Bengali or emoji) goes as
+ * UCS-2: 70 characters in one part, 67 per part when split, with an emoji counting as 2 (or 3 with a
+ * variation selector).
+ */
+export function estimateSms(text: string): { encoding: "GSM-7" | "UCS-2"; units: number; parts: number } {
+  let gsmUnits = 0;
+  let gsm = true;
+  for (const ch of text) {
+    if (GSM7_BASIC.includes(ch)) gsmUnits += 1;
+    else if (GSM7_EXTENDED.includes(ch)) gsmUnits += 2;
+    else {
+      gsm = false;
+      break;
+    }
+  }
+  if (gsm) {
+    return { encoding: "GSM-7", units: gsmUnits, parts: gsmUnits <= 160 ? 1 : Math.ceil(gsmUnits / 153) };
+  }
+  const units = text.length;
+  return { encoding: "UCS-2", units, parts: units <= 70 ? 1 : Math.ceil(units / 67) };
+}

@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input, Label, Textarea } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { PageHeader } from "@/components/ui/page";
-import { getReminderMeta } from "@/lib/templates";
+import { getReminderMeta, renderBilingualMessage, splitBilingualMessage } from "@/lib/templates";
 import {
   buildCustomersCsv,
   buildFullJsonBackup,
@@ -17,7 +17,7 @@ import {
   buildRemindersCsv,
   triggerDownload,
 } from "@/lib/export";
-import { isPlaceholderLink } from "@/lib/utils";
+import { estimateSms, isPlaceholderLink } from "@/lib/utils";
 import type { AppSettings, ReminderType } from "@/types/ridecare";
 
 type SettingsPatch = Partial<
@@ -30,6 +30,60 @@ type SettingsPatch = Partial<
     | "booking_link"
   >
 >;
+
+const PREVIEW_CTX = {
+  customer_name: "Anita Roy",
+  model: "Honda Activa 6G",
+  service_number: 1,
+  km_target: 500,
+  due_date: "2026-07-10",
+  grace_end_date: "2026-07-20",
+  emi_date: "2026-07-05",
+  company: "Bajaj Finance",
+  emi_amount: 3250,
+  emi_no: 2,
+  tenure: 12,
+  next_service_number: 2,
+  next_km_target: 1000,
+  next_due_date: "2026-08-10",
+};
+
+function TemplatePreview({
+  type,
+  textEn,
+  textBn,
+  settings,
+}: {
+  type: ReminderType;
+  textEn: string;
+  textBn: string;
+  settings: AppSettings;
+}) {
+  const rendered = renderBilingualMessage(
+    [{ type, label: type, text_en: textEn, text_bn: textBn, updated_at: "" }],
+    type,
+    { ...PREVIEW_CTX, settings }
+  );
+  const { en, bn } = splitBilingualMessage(rendered);
+  const sms = estimateSms(rendered);
+  return (
+    <div
+      className="rounded-2xl border border-dashed border-line-strong bg-surface p-4"
+      data-template-preview={type}
+    >
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-faint">
+          Preview with sample data
+        </span>
+        <span className="text-[11px] text-muted">
+          SMS: {sms.encoding}, {sms.units} characters, about {sms.parts} {sms.parts === 1 ? "part" : "parts"}
+        </span>
+      </div>
+      <p className="whitespace-pre-line text-[13px] leading-relaxed text-ink-2">{en}</p>
+      {bn && <p className="bn-text mt-3 whitespace-pre-line border-t border-line pt-3 text-[13px] text-ink-2">{bn}</p>}
+    </div>
+  );
+}
 
 function Section({
   icon,
@@ -357,6 +411,12 @@ export default function SettingsPage() {
                       <Label>বাংলা</Label>
                       <Textarea rows={4} value={tplBn} onChange={(e) => setTplBn(e.target.value)} />
                     </div>
+                    <TemplatePreview
+                      type={tpl.type as ReminderType}
+                      textEn={tplEn}
+                      textBn={tplBn}
+                      settings={db.settings}
+                    />
                     <div className="flex justify-end gap-2">
                       <Button variant="ghost" size="sm" onClick={() => setEditingTemplate(null)}>
                         Cancel
@@ -389,6 +449,14 @@ export default function SettingsPage() {
                       <p className="bn-text whitespace-pre-line text-[13px] text-ink-2">{tpl.text_bn}</p>
                     </div>
                   </div>
+                )}
+                {!isEditing && (
+                  <TemplatePreview
+                    type={tpl.type as ReminderType}
+                    textEn={tpl.text_en}
+                    textBn={tpl.text_bn}
+                    settings={db.settings}
+                  />
                 )}
               </div>
             );

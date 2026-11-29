@@ -6,7 +6,7 @@ import { verifyRideCareOwner } from "@/lib/supabase/owner";
 import { readLocalDb, writeLocalDb } from "@/lib/local-db";
 import { runDailyMaintenance } from "@/lib/schedule";
 import { createRideCareTransporter, isGmailConfigured, sendRideCareEmail } from "@/lib/mailer";
-import { getReminderMeta } from "@/lib/templates";
+import { emailSubjectFor } from "@/lib/templates";
 import { channelLog, isDueForAutoEmail, withChannelUsed } from "@/lib/reminder-channels";
 import { todayISO } from "@/lib/utils";
 import type {
@@ -217,8 +217,7 @@ async function handleCron(request: NextRequest, allowOwnerSession: boolean) {
           }
 
           try {
-            const meta = getReminderMeta(rem.type);
-            const subject = `${settings.business_name} — ${meta.label}`;
+            const subject = emailSubjectFor(rem.type, settings.business_name);
             await sendRideCareEmail({
               to: customer.email,
               subject,
@@ -314,10 +313,9 @@ async function handleCron(request: NextRequest, allowOwnerSession: boolean) {
         continue;
       }
       try {
-        const meta = getReminderMeta(rem.type);
         await sendRideCareEmail({
           to: customer.email,
-          subject: `${updated.settings.business_name} — ${meta.label}`,
+          subject: emailSubjectFor(rem.type, updated.settings.business_name),
           messageText: rem.message_text,
           businessName: updated.settings.business_name,
           replyTo: updated.settings.sender_email || undefined,

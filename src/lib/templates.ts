@@ -1,133 +1,148 @@
 import type { AppSettings, MessageTemplate, ReminderType } from "@/types/ridecare";
 import { formatDisplayDate, isPlaceholderLink } from "@/lib/utils";
 import { formatRupees } from "@/lib/loan";
+import { LEGACY_TEMPLATE_TEXTS } from "@/lib/legacy-templates";
 
 export const DEFAULT_TEMPLATES: Omit<MessageTemplate, "updated_at">[] = [
   {
     type: "delivery_thanks",
     label: "Delivery Thank You",
     text_en:
-      "Congratulations {customer_name}! Thank you for choosing {business_name} for your new {model}. Your 3 free services are scheduled at 1, 2, and 3 months (500 / 1000 / 1500 km). Ride safe!",
+      "Congratulations {customer_name}! 🎉 Thank you for choosing {business_name} for your new {model} 🛵. Your 3 free services are planned at 1, 2 and 3 months (500 / 1000 / 1500 km). Happy and safe riding!",
     text_bn:
-      "অভিনন্দন {customer_name}! {business_name} থেকে আপনার নতুন {model} নেওয়ার জন্য ধন্যবাদ। আপনার ৩টি ফ্রি সার্ভিস ১, ২ ও ৩ মাসে (৫০০ / ১০০০ / ১৫০০ কিমি) নির্ধারিত আছে। নিরাপদে যাত্রা করুন!",
+      "অভিনন্দন {customer_name}! 🎉 {business_name} থেকে আপনার নতুন {model} 🛵 নেওয়ার জন্য অনেক ধন্যবাদ। আপনার ৩টি ফ্রি সার্ভিস ১, ২ ও ৩ মাসে (৫০০ / ১০০০ / ১৫০০ কিমি) নির্ধারিত আছে। আনন্দে ও নিরাপদে চালান!",
   },
   {
     type: "google_review_delivery",
     label: "Google Review (After Delivery)",
     text_en:
-      "Hello {customer_name}, we hope you are enjoying your new {model}! Please spare 30 seconds to share your delivery experience with {business_name} on Google: {google_review_link}",
+      "Hi {customer_name} 😊 We hope you are enjoying your new {model}! If you can spare 30 seconds, your delivery experience with {business_name} would mean a lot to us ⭐\nPlease rate us on Google: {google_review_link}",
     text_bn:
-      "নমস্কার {customer_name}, আশা করি আপনার নতুন {model} নিয়ে ভালো অভিজ্ঞতা হচ্ছে! অনুগ্রহ করে {business_name} সম্পর্কে গুগলে আপনার মতামত জানান: {google_review_link}",
+      "নমস্কার {customer_name} 😊 আশা করি আপনার নতুন {model} নিয়ে ভালো অভিজ্ঞতা হচ্ছে! ৩০ সেকেন্ড সময় হলে {business_name} সম্পর্কে আপনার অভিজ্ঞতা জানালে আমরা খুব খুশি হব ⭐\nগুগলে আমাদের রেটিং দিন: {google_review_link}",
   },
   {
     type: "service_reminder_7d",
     label: "Free Service Reminder (7 Days Before)",
     text_en:
-      "Reminder from {business_name}: Free Service #{service_number} ({km_target} km) for your {model} is due on {due_date}. Book your slot here: {booking_link}",
+      "Hi {customer_name} 😊 A friendly reminder from {business_name}: Free Service #{service_number} ({km_target} km) for your {model} is due on {due_date} 📅\nBook your slot here: {booking_link}",
     text_bn:
-      "{business_name} থেকে রিমাইন্ডার: আপনার {model}-এর ফ্রি সার্ভিস #{service_number} ({km_target} কিমি) আগামী {due_date} তারিখে নির্ধারিত। এখানে বুক করুন: {booking_link}",
+      "নমস্কার {customer_name} 🙏 {business_name} থেকে একটি ছোট্ট মনে করিয়ে দেওয়া: আপনার {model}-এর ফ্রি সার্ভিস #{service_number} ({km_target} কিমি) {due_date} তারিখে নির্ধারিত 📅\nএখানে বুক করুন: {booking_link}",
   },
   {
     type: "service_due",
     label: "Free Service Due Today",
     text_en:
-      "Hello {customer_name}, Free Service #{service_number} ({km_target} km) for your {model} is due today ({due_date}). Grace period is 10 days (till {grace_end_date}). Book now: {booking_link}",
+      "Hi {customer_name} 😊 Free Service #{service_number} ({km_target} km) for your {model} is due today ({due_date}) 🔧 No rush, you have a 10-day grace period until {grace_end_date}.\nBook your slot here: {booking_link}",
     text_bn:
-      "নমস্কার {customer_name}, আপনার {model}-এর ফ্রি সার্ভিস #{service_number} ({km_target} কিমি) আজ ({due_date}) নির্ধারিত। ১০ দিনের গ্রেস পিরিয়ড ({grace_end_date} পর্যন্ত) রয়েছে। বুক করুন: {booking_link}",
+      "নমস্কার {customer_name} 🙏 আপনার {model}-এর ফ্রি সার্ভিস #{service_number} ({km_target} কিমি) আজ ({due_date}) নির্ধারিত 🔧 চিন্তার কিছু নেই, {grace_end_date} পর্যন্ত ১০ দিনের গ্রেস পিরিয়ড রয়েছে।\nএখানে বুক করুন: {booking_link}",
   },
   {
     type: "service_grace_ending",
     label: "Service Grace Ending (Last Day)",
     text_en:
-      "Urgent from {business_name}: Today ({grace_end_date}) is the LAST grace day for Free Service #{service_number} of your {model}. After today, free service becomes void and a Rs 100 charge applies. Book immediately: {booking_link}",
+      "Hi {customer_name} 🙏 A gentle reminder from {business_name}: today ({grace_end_date}) is the last day of the grace period for Free Service #{service_number} of your {model} 🔧 After today the free service ends and a ₹100 service charge applies, so we would love to see you today.\nBook your slot here: {booking_link}",
     text_bn:
-      "{business_name} থেকে জরুরি বার্তা: আপনার {model}-এর ফ্রি সার্ভিস #{service_number}-এর ১০ দিনের গ্রেস পিরিয়ড আজ ({grace_end_date}) শেষ হচ্ছে। আজকের পর ফ্রি সার্ভিস বাতিল হয়ে ১০০ টাকা চার্জ প্রযোজ্য হবে। দ্রুত বুক করুন: {booking_link}",
+      "নমস্কার {customer_name} 🙏 {business_name} থেকে একটু মনে করিয়ে দিচ্ছি: আপনার {model}-এর ফ্রি সার্ভিস #{service_number}-এর গ্রেস পিরিয়ডের আজ ({grace_end_date}) শেষ দিন 🔧 আজকের পর ফ্রি সার্ভিস শেষ হবে এবং ₹১০০ সার্ভিস চার্জ প্রযোজ্য হবে। আজই আসতে পারলে আমরা খুশি হব।\nএখানে বুক করুন: {booking_link}",
   },
   {
     type: "service_void",
     label: "Service Void Notice (Rs 100 Charge)",
     text_en:
-      "Notice from {business_name}: The 10-day grace period for Free Service #{service_number} of {model} has ended. Free service is now void and a Rs 100 service charge applies. Book your visit: {booking_link}",
+      "Hi {customer_name} 🙏 A note from {business_name}: the 10-day grace period for Free Service #{service_number} of your {model} has ended, so this visit now carries a ₹100 service charge. We are always happy to look after your ride 🛵\nBook your visit here: {booking_link}",
     text_bn:
-      "{business_name} থেকে বিজ্ঞপ্তি: আপনার {model}-এর ফ্রি সার্ভিস #{service_number}-এর ১০ দিনের গ্রেস পিরিয়ড শেষ হয়েছে। ফ্রি সার্ভিসটি বাতিল হয়েছে এবং এখন ১০০ টাকা সার্ভিস চার্জ প্রযোজ্য। সার্ভিস বুক করুন: {booking_link}",
+      "নমস্কার {customer_name} 🙏 {business_name} থেকে জানাই: আপনার {model}-এর ফ্রি সার্ভিস #{service_number}-এর ১০ দিনের গ্রেস পিরিয়ড শেষ হয়েছে, তাই এখন সার্ভিসে ₹১০০ চার্জ প্রযোজ্য। তবুও আপনার স্কুটির যত্ন নিতে আমরা সবসময় খুশি 🛵\nসার্ভিস বুক করুন: {booking_link}",
   },
   {
     type: "service_feedback",
     label: "Service Feedback (Next Day)",
     text_en:
-      "Hello {customer_name}, thank you for servicing your {model} at {business_name} yesterday. How is your ride feeling today? Reply to us if you need any further check.",
+      "Hi {customer_name} 😊 Thank you for servicing your {model} with {business_name} yesterday. How is your ride feeling today? If you notice anything, just reply and we will happily check it 🔧",
     text_bn:
-      "নমস্কার {customer_name}, গতকাল {business_name}-এ আপনার {model} সার্ভিস করানোর জন্য ধন্যবাদ। আজ স্কুটি কেমন চলছে? কোনো সমস্যা হলে আমাদের জানান।",
+      "নমস্কার {customer_name} 😊 গতকাল {business_name}-এ আপনার {model} সার্ভিস করানোর জন্য ধন্যবাদ। আজ স্কুটি কেমন চলছে? কিছু মনে হলে শুধু আমাদের জানান, আমরা খুশি হয়ে দেখে দেব 🔧",
   },
   {
     type: "google_review_service",
     label: "Google Review (After Service)",
     text_en:
-      "Hello {customer_name}, glad we could service your {model} at {business_name}! Please rate our service team on Google: {google_review_link}",
+      "Hi {customer_name} 😊 It was a pleasure servicing your {model} at {business_name}! If you were happy with us, a quick rating would mean a lot ⭐\nPlease rate us on Google: {google_review_link}",
     text_bn:
-      "নমস্কার {customer_name}, {business_name}-এ আপনার {model} সার্ভিস করতে পেরে আমরা আনন্দিত! অনুগ্রহ করে গুগলে আমাদের সার্ভিস সম্পর্কে রেটিং দিন: {google_review_link}",
+      "নমস্কার {customer_name} 😊 {business_name}-এ আপনার {model} সার্ভিস করতে পেরে আমরা আনন্দিত! আমাদের কাজ ভালো লাগলে একটি ছোট্ট রেটিং আমাদের কাছে অনেক মূল্যবান ⭐\nগুগলে আমাদের রেটিং দিন: {google_review_link}",
   },
   {
     type: "booking_link",
     label: "Book Service Appointment",
     text_en:
-      "Hello {customer_name}, keep your {model} running smoothly! Book your next service slot online with {business_name}: {booking_link}",
+      "Hi {customer_name} 😊 Keep your {model} running smoothly! You can book your next service with {business_name} whenever it suits you 🔧\nBook here: {booking_link}",
     text_bn:
-      "নমস্কার {customer_name}, আপনার {model} ভালো রাখতে সময়মতো সার্ভিস করান! অনলাইনে বুক করুন: {booking_link}",
+      "নমস্কার {customer_name} 😊 আপনার {model} সবসময় ভালো রাখতে সময়মতো সার্ভিস করান 🔧 আপনার সুবিধামতো সময়ে বুক করতে পারেন।\nএখানে বুক করুন: {booking_link}",
   },
   {
     type: "emi_reminder",
     label: "Loan EMI Reminder",
     text_en:
-      "EMI Reminder from {business_name}: Your {company} loan EMI of {emi_amount} (EMI {emi_no} of {tenure}) for {model} is due on {emi_date}. Please keep your account funded to avoid late charges.",
+      "Hi {customer_name} 🙏 A friendly note from {business_name}: your {company} EMI of {emi_amount} (EMI {emi_no} of {tenure}) for your {model} is due on {emi_date} 📅 Please keep your account ready. Thank you!",
     text_bn:
-      "{business_name} থেকে EMI রিমাইন্ডার: আপনার {model}-এর {company} লোনের {emi_amount} EMI ({tenure}টির মধ্যে {emi_no} নম্বর) {emi_date} তারিখে নির্ধারিত। লেট চার্জ এড়াতে অ্যাকাউন্টে ব্যালেন্স রাখুন।",
+      "নমস্কার {customer_name} 🙏 {business_name} থেকে একটি ছোট্ট মনে করিয়ে দেওয়া: আপনার {model}-এর {company} লোনের {emi_amount} EMI ({tenure}টির মধ্যে {emi_no} নম্বর) {emi_date} তারিখে নির্ধারিত 📅 অনুগ্রহ করে অ্যাকাউন্টে প্রয়োজনীয় ব্যালেন্স রাখবেন। ধন্যবাদ!",
   },
   {
     type: "birthday_wish",
     label: "Birthday Wish",
     text_en:
-      "Happy Birthday {customer_name}! Wishing you joy, good health and many safe miles on your {model} from all of us at {business_name}.",
+      "Happy Birthday {customer_name}! 🎂 Wishing you joy, good health and many happy, safe miles on your {model} 🛵 With warm wishes from all of us at {business_name}.",
     text_bn:
-      "শুভ জন্মদিন {customer_name}! {business_name}-এর পক্ষ থেকে আপনার সুস্বাস্থ্য, আনন্দ এবং আপনার {model}-এ নিরাপদ যাত্রার শুভেচ্ছা রইল।",
+      "শুভ জন্মদিন {customer_name}! 🎂 আপনার জন্য রইল আনন্দ, সুস্বাস্থ্য এবং আপনার {model}-এ অনেক সুন্দর ও নিরাপদ যাত্রার শুভেচ্ছা 🛵 {business_name}-এর সবার পক্ষ থেকে আন্তরিক শুভকামনা।",
   },
   {
     type: "festival_wish",
     label: "Festival Wish",
     text_en:
-      "Warm festive wishes to you and your family, {customer_name}! Ride safe and celebrate with joy — {business_name}.",
+      "Warm festive wishes to you and your family, {customer_name}! 🎉 May your days be full of joy and safe rides. With love, {business_name} 🙏",
     text_bn:
-      "নমস্কার {customer_name}, আপনাকে ও আপনার পরিবারকে জানাই উৎসবের আন্তরিক শুভেচ্ছা! নিরাপদে যাত্রা করুন — {business_name}।",
+      "নমস্কার {customer_name}, আপনাকে ও আপনার পরিবারকে জানাই উৎসবের আন্তরিক শুভেচ্ছা! 🎉 আনন্দে ও নিরাপদ যাত্রায় আপনার দিনগুলি ভরে উঠুক। শুভেচ্ছান্তে, {business_name} 🙏",
   },
   {
     type: "service_completed",
     label: "Free Service Completed (next service follows)",
     text_en:
-      "Thank you {customer_name}! Your {service_ordinal} free service for your {model} is complete. Your next free service (#{next_service_number}) is due around {next_due_date} or at {next_km_target} km, whichever comes first. Ride safe — {business_name}.\nIf you enjoyed our service, please rate us on Google: {google_review_link}",
+      "Thank you {customer_name}! 🙏 Your {service_ordinal} free service for your {model} is complete ✅ Your next free service (#{next_service_number}) is due around {next_due_date} or at {next_km_target} km, whichever comes first. Ride safe — {business_name}.\n⭐ If you enjoyed our service, please rate us on Google: {google_review_link}",
     text_bn:
-      "ধন্যবাদ {customer_name}! আপনার {model}-এর {service_ordinal_bn} ফ্রি সার্ভিস সম্পন্ন হয়েছে। পরবর্তী ফ্রি সার্ভিস (#{next_service_number}) {next_due_date} নাগাদ অথবা {next_km_target} কিমি পূর্ণ হলে, যেটি আগে হয়। নিরাপদে যাত্রা করুন — {business_name}।\nআমাদের সার্ভিস ভালো লাগলে অনুগ্রহ করে গুগলে রেটিং দিন: {google_review_link}",
+      "ধন্যবাদ {customer_name}! 🙏 আপনার {model}-এর {service_ordinal_bn} ফ্রি সার্ভিস সম্পন্ন হয়েছে ✅ পরবর্তী ফ্রি সার্ভিস (#{next_service_number}) {next_due_date} নাগাদ অথবা {next_km_target} কিমি পূর্ণ হলে, যেটি আগে হয়। নিরাপদে চালান — {business_name}।\n⭐ আমাদের সার্ভিস ভালো লাগলে অনুগ্রহ করে গুগলে রেটিং দিন: {google_review_link}",
   },
   {
     type: "service_completed_final",
     label: "Free Service Completed (last free service)",
     text_en:
-      "Thank you {customer_name}! Your {service_ordinal} free service for your {model} is complete. That was your last one, so all your free services are now completed. Thank you for riding with {business_name}; we are always here for your next service.\nIf you enjoyed our service, please rate us on Google: {google_review_link}",
+      "Thank you {customer_name}! 🙏 Your {service_ordinal} free service for your {model} is complete ✅ That was your last one, so all your free services are now completed. Thank you for riding with {business_name}; we are always here for your next service.\n⭐ If you enjoyed our service, please rate us on Google: {google_review_link}",
     text_bn:
-      "ধন্যবাদ {customer_name}! আপনার {model}-এর {service_ordinal_bn} ফ্রি সার্ভিস সম্পন্ন হয়েছে। এটিই ছিল শেষ ফ্রি সার্ভিস, তাই আপনার সব ফ্রি সার্ভিস এখন সম্পূর্ণ। {business_name}-এর সঙ্গে থাকার জন্য ধন্যবাদ; পরবর্তী সার্ভিসের জন্য আমরা সবসময় পাশে আছি।\nআমাদের সার্ভিস ভালো লাগলে অনুগ্রহ করে গুগলে রেটিং দিন: {google_review_link}",
+      "ধন্যবাদ {customer_name}! 🙏 আপনার {model}-এর {service_ordinal_bn} ফ্রি সার্ভিস সম্পন্ন হয়েছে ✅ এটিই ছিল শেষ ফ্রি সার্ভিস, তাই আপনার সব ফ্রি সার্ভিস এখন সম্পূর্ণ। {business_name}-এর সঙ্গে থাকার জন্য ধন্যবাদ; পরবর্তী সার্ভিসের জন্য আমরা সবসময় পাশে আছি।\n⭐ আমাদের সার্ভিস ভালো লাগলে অনুগ্রহ করে গুগলে রেটিং দিন: {google_review_link}",
   },
 ];
 
-/** Adds any built-in template missing from a stored list (older databases), keeping edits. */
+/**
+ * Brings a stored template list up to date without touching owner edits: built-ins that are
+ * missing are added, and a built-in whose text still equals its previous default (never edited)
+ * is replaced by the current default. Anything the owner changed is left exactly as it is.
+ */
 export function mergeDefaultTemplates(
   stored: MessageTemplate[],
   nowIso: string
 ): MessageTemplate[] {
   const have = new Set(stored.map((t) => t.type));
+  let changed = false;
+  const upgraded = stored.map((t) => {
+    const legacy = LEGACY_TEMPLATE_TEXTS.find(
+      (l) => l.type === t.type && l.text_en === t.text_en && l.text_bn === t.text_bn
+    );
+    const current = legacy && DEFAULT_TEMPLATES.find((d) => d.type === t.type);
+    if (!current || (current.text_en === t.text_en && current.text_bn === t.text_bn)) return t;
+    changed = true;
+    return { ...t, text_en: current.text_en, text_bn: current.text_bn, updated_at: nowIso };
+  });
   const missing = DEFAULT_TEMPLATES.filter((t) => !have.has(t.type)).map((t) => ({
     ...t,
     updated_at: nowIso,
   }));
-  return missing.length > 0 ? [...stored, ...missing] : stored;
+  return missing.length > 0 || changed ? [...upgraded, ...missing] : stored;
 }
 
 export type ReminderTone = "indigo" | "amber" | "rose" | "emerald" | "sky" | "violet" | "slate";
@@ -204,20 +219,48 @@ function interpolate(template: string, vars: Record<string, string>): string {
   return template.replace(/\{(\w+)\}/g, (_, key: string) => vars[key] ?? "");
 }
 
-function cleanMissingLinkPhrases(text: string, hasReview: boolean, hasBooking: boolean): string {
+type Lang = "en" | "bn";
+
+const NO_BOOKING_LINE: Record<Lang, string> = {
+  en: "Please visit or call our showroom to book.",
+  bn: "শোরুমে এসে বা ফোন করে বুক করতে পারেন।",
+};
+
+/**
+ * When a link is not configured, a whole "Book here: {link}" / "Please rate us on Google: {link}"
+ * line is dropped (booking gets a showroom hint instead). Single-line templates, such as ones the
+ * owner wrote, are left to the phrase cleaner below.
+ */
+function dropMissingLinkLines(text: string, hasReview: boolean, hasBooking: boolean, lang: Lang): string {
+  const lines = text.split("\n");
+  if (lines.length < 2) return text;
+  const out: string[] = [];
+  for (const line of lines) {
+    if (!hasReview && line.includes("{google_review_link}")) continue;
+    if (!hasBooking && line.includes("{booking_link}")) {
+      out.push(NO_BOOKING_LINE[lang]);
+      continue;
+    }
+    out.push(line);
+  }
+  return out.join("\n").trim();
+}
+
+function cleanMissingLinkPhrases(text: string, hasReview: boolean, hasBooking: boolean, lang: Lang): string {
   let out = text;
   if (!hasBooking) {
     out = out
       .replace(/\s*(?:Book your slot here|Book now|Book immediately|Book your visit|Book your next service slot online with [^:]+):\s*(?=\.|$|\n)/gi, " Visit or call our showroom to book.")
       .replace(/\s*(?:এখানে বুক করুন|বুক করুন|দ্রুত বুক করুন|সার্ভিস বুক করুন|অনলাইনে বুক করুন):\s*(?=$|\n)/g, " শোরুমে যোগাযোগ করে বুক করুন।")
-      .replace(/:\s*$/g, ".");
+      .replace(/\s*Book [^:\n]{0,60}:\s*(?=$|\n)/g, " Visit or call our showroom to book.")
+      .replace(/:\s*$/g, lang === "bn" ? "।" : ".");
   }
   if (!hasReview) {
     out = out
       .replace(/\s*on Google:\s*$/i, " on Google!")
       .replace(/\s*গুগলে আপনার মতামত জানান:\s*$/g, " গুগলে আপনার মতামত জানান।")
       .replace(/\s*গুগলে আমাদের সার্ভিস সম্পর্কে রেটিং দিন:\s*$/g, " গুগলে আমাদের সার্ভিস সম্পর্কে রেটিং দিন।")
-      .replace(/:\s*$/g, ".");
+      .replace(/:\s*$/g, lang === "bn" ? "।" : ".");
   }
   return out.replace(/[ \t]{2,}/g, " ").trim();
 }
@@ -258,16 +301,10 @@ export function renderBilingualMessage(
     booking_link: hasBooking ? ctx.settings.booking_link.trim() : "",
   };
 
-  const prepare = (text: string) =>
-    !hasReview && type.startsWith("service_completed")
-      ? text
-          .split("\n")
-          .filter((line) => !line.includes("{google_review_link}"))
-          .join("\n")
-          .trim()
-      : text;
-  const en = cleanMissingLinkPhrases(interpolate(prepare(found.text_en), vars), hasReview, hasBooking);
-  const bn = cleanMissingLinkPhrases(interpolate(prepare(found.text_bn), vars), hasReview, hasBooking);
+  const prepare = (text: string, lang: Lang) =>
+    dropMissingLinkLines(text, hasReview, hasBooking, lang);
+  const en = cleanMissingLinkPhrases(interpolate(prepare(found.text_en, "en"), vars), hasReview, hasBooking, "en");
+  const bn = cleanMissingLinkPhrases(interpolate(prepare(found.text_bn, "bn"), vars), hasReview, hasBooking, "bn");
 
   return bn ? `${en}\n\nবাংলা:\n${bn}` : en;
 }
@@ -306,20 +343,45 @@ export function buildCombinedMessage(
   messages: string[]
 ): string {
   const escaped = customerName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const enGreeting = new RegExp(`^(Hello|Hi|Dear) ${escaped}[,!]\\s*`);
-  const bnGreeting = new RegExp(`^নমস্কার ${escaped}[,!]\\s*`);
+  const emojiRun = "(?:[\\p{Extended_Pictographic}\\u200d\\ufe0f]+\\s*)?";
+  const enGreeting = new RegExp(`^(?:Hello|Hi|Dear) ${escaped}[,!]?\\s*${emojiRun}`, "u");
+  const bnGreeting = new RegExp(`^নমস্কার ${escaped}[,!]?\\s*${emojiRun}`, "u");
   const upperFirst = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
   const parts = messages.map(splitBilingualMessage).map((p) => ({
     en: upperFirst(p.en.replace(enGreeting, "")),
     bn: p.bn.replace(bnGreeting, ""),
   }));
   const en = [
-    `Hello ${customerName}, ${parts.length} updates from ${businessName}:`,
+    `Hi ${customerName} 😊 ${parts.length} updates from ${businessName}:`,
     ...parts.map((p, i) => `${i + 1}. ${p.en}`),
   ].join("\n\n");
   const bn = [
-    `নমস্কার ${customerName}, ${businessName} থেকে ${toBnNumber(parts.length)}টি বার্তা:`,
+    `নমস্কার ${customerName} 🙏 ${businessName} থেকে ${toBnNumber(parts.length)}টি বার্তা:`,
     ...parts.map((p, i) => `${toBnNumber(i + 1)}. ${p.bn || p.en}`),
   ].join("\n\n");
   return `${en}\n\nবাংলা:\n${bn}`;
+}
+
+const EMAIL_SUBJECT_PREFIX: Record<string, string> = {
+  delivery_thanks: "🎉 Congratulations on your new ride!",
+  google_review_delivery: "⭐ How is your new ride? We would love your feedback",
+  service_reminder_7d: "📅 Your free service is coming up",
+  service_due: "🔧 Your free service is due today",
+  service_grace_ending: "🙏 A gentle reminder about your free service",
+  service_void: "🙏 About your free service",
+  service_feedback: "😊 How is your ride feeling?",
+  google_review_service: "⭐ Thank you for visiting us",
+  booking_link: "🔧 Book your next service",
+  emi_reminder: "📅 A friendly EMI reminder",
+  birthday_wish: "🎂 Happy Birthday!",
+  festival_wish: "🎉 Warm festive wishes",
+  service_completed: "✅ Your free service is complete",
+  service_completed_final: "✅ All your free services are complete",
+};
+
+/** Friendly, emoji-led email subject: business name first, then what the message is about. */
+export function emailSubjectFor(type: string, businessName: string, count = 1): string {
+  if (count > 1) return `${businessName} — ${count} updates for you 😊`;
+  const prefix = EMAIL_SUBJECT_PREFIX[type] ?? `😊 ${getReminderMeta(type).label}`;
+  return `${businessName} — ${prefix}`;
 }
