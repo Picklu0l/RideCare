@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.2.0
+
+Reliability, scale, navigation polish, accessibility, and performance release.
+
+### Reliability & data integrity
+- Paginated all Supabase reads beyond 1,000 rows with deterministic ordering.
+- Ignored seeded placeholder sender emails (`biswajitpowerhub@gmail.com` / `showroom@example.com`) and fell back cleanly to `GMAIL_USER`, with a Settings warning.
+- Serialized Supabase writes, added atomic `merge_reminder_channel_log` RPC (migration 012), removed optimistic failure toasts, and added offline mutation guards.
+- Merged default templates in cron, batched cron email sends, and restricted unauthenticated `GET /api/cron/daily` even in Demo Mode.
+- Fixed same-origin host checks behind reverse proxies and custom bind hosts.
+
+### UI, messaging & navigation
+- Moved Settings out of the mobile bottom bar and desktop sidebar into a top-right header utility button (`44px × 44px`), giving mobile 4 clean bottom tabs.
+- Added **Refresh pending messages** in Settings to re-render existing pending reminders with updated templates or links.
+- Added Guided Stepper busy guards, inline English/Bengali editing, SMS part count indicators, highlight scroll-into-view, `{model}` support and bulk Skip for festival wishes, `910...` phone normalization, smart loan start dates, service date validation, and active-loan receipt selection.
+- Added `/api/health` database connectivity check (`dbOk`) for Vercel keepalive and diagnostics.
+
+### Performance, offline & accessibility
+- Replaced `localStorage` offline cache with async IndexedDB (`ridecare-offline`), deferred activity log loading (`loadAllActivity()`), cached customer detail/receipt shells in the service worker, and cleared stale cache on sign-out.
+- Fixed WCAG AA color contrast (`--faint`, `--muted`, WhatsApp `emerald-700`) for 100/100 Lighthouse Accessibility across pages.
+- Idle-deferred & throttled background maintenance checks, memoized provider context, and painted SSR page headers early for faster cold-boot LCP.
+
 ## 1.1.0
 
 Faster on phones, a morning check-in notification, friendlier messages, and everything added since V1.

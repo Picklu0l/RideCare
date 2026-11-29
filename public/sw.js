@@ -1,4 +1,4 @@
-const VERSION = "1.1.0";
+const VERSION = "1.2.0";
 const CACHE_NAME = `ridecare-shell-v${VERSION}`;
 const STATIC_ASSETS = ["/manifest.json", "/icons/icon-192.png", "/icons/icon-512.png"];
 const APP_ROUTES = ["/", "/customers", "/messages", "/reports", "/settings"];
