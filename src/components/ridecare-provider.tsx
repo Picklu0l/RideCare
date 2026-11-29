@@ -11,6 +11,7 @@ import React, {
 } from "react";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
+import { fetchAllPages } from "@/lib/supabase/paginate";
 import {
   computeServiceState,
   generateScootyServices,
@@ -295,11 +296,46 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
         { data: templates, error: tplErr },
         { data: settingsRows, error: setErr },
       ] = await Promise.all([
-        supabase.from("customers").select("*").order("created_at", { ascending: false }),
-        supabase.from("scooties").select("*").order("delivery_date", { ascending: false }),
-        supabase.from("services").select("*").order("due_date", { ascending: true }),
-        supabase.from("loans").select("*").order("next_emi_date", { ascending: true }),
-        supabase.from("reminders").select("*").order("due_date", { ascending: false }),
+        fetchAllPages<Customer>((from, to) =>
+          supabase
+            .from("customers")
+            .select("*")
+            .order("created_at", { ascending: false })
+            .order("id", { ascending: true })
+            .range(from, to)
+        ),
+        fetchAllPages<Scooty>((from, to) =>
+          supabase
+            .from("scooties")
+            .select("*")
+            .order("delivery_date", { ascending: false })
+            .order("id", { ascending: true })
+            .range(from, to)
+        ),
+        fetchAllPages<ServiceRecord>((from, to) =>
+          supabase
+            .from("services")
+            .select("*")
+            .order("due_date", { ascending: true })
+            .order("id", { ascending: true })
+            .range(from, to)
+        ),
+        fetchAllPages<Loan>((from, to) =>
+          supabase
+            .from("loans")
+            .select("*")
+            .order("next_emi_date", { ascending: true })
+            .order("id", { ascending: true })
+            .range(from, to)
+        ),
+        fetchAllPages<Reminder>((from, to) =>
+          supabase
+            .from("reminders")
+            .select("*")
+            .order("due_date", { ascending: false })
+            .order("id", { ascending: true })
+            .range(from, to)
+        ),
         supabase.from("activity_log").select("*").order("occurred_at", { ascending: false }).limit(2000),
         supabase.from("templates").select("*"),
         supabase.from("settings").select("*").limit(1),

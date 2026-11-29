@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { createSupabaseAdminClient, createSupabaseServerClient } from "@/lib/supabase/server";
 import { verifyRideCareOwner } from "@/lib/supabase/owner";
+import { fetchAllPages } from "@/lib/supabase/paginate";
 import { readLocalDb, writeLocalDb } from "@/lib/local-db";
 import { runDailyMaintenance } from "@/lib/schedule";
 import { createRideCareTransporter, isGmailConfigured, sendRideCareEmail } from "@/lib/mailer";
@@ -126,11 +127,21 @@ async function handleCron(request: NextRequest, allowOwnerSession: boolean) {
         { data: templates, error: tplErr },
         { data: settingsRows, error: setErr },
       ] = await Promise.all([
-        admin.from("customers").select("*"),
-        admin.from("scooties").select("*"),
-        admin.from("services").select("*"),
-        admin.from("loans").select("*"),
-        admin.from("reminders").select("*"),
+        fetchAllPages<Customer>((from, to) =>
+          admin.from("customers").select("*").order("id", { ascending: true }).range(from, to)
+        ),
+        fetchAllPages<Scooty>((from, to) =>
+          admin.from("scooties").select("*").order("id", { ascending: true }).range(from, to)
+        ),
+        fetchAllPages<ServiceRecord>((from, to) =>
+          admin.from("services").select("*").order("id", { ascending: true }).range(from, to)
+        ),
+        fetchAllPages<Loan>((from, to) =>
+          admin.from("loans").select("*").order("id", { ascending: true }).range(from, to)
+        ),
+        fetchAllPages<Reminder>((from, to) =>
+          admin.from("reminders").select("*").order("id", { ascending: true }).range(from, to)
+        ),
         admin.from("templates").select("*"),
         admin.from("settings").select("*").limit(1),
       ]);
