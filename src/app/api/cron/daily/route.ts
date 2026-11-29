@@ -43,7 +43,10 @@ function isSameOriginPost(request: NextRequest): boolean {
   const origin = request.headers.get("origin");
   if (!origin) return true; // non-browser callers already fail cookie auth unless cookies exist
   try {
-    return new URL(origin).host === request.nextUrl.host;
+    const originHost = new URL(origin).host;
+    const forwardedHost = request.headers.get("x-forwarded-host")?.split(",")[0]?.trim();
+    const requestHost = forwardedHost || request.headers.get("host") || request.nextUrl.host;
+    return originHost === requestHost || originHost === request.nextUrl.host;
   } catch {
     return false;
   }
