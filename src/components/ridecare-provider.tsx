@@ -18,11 +18,17 @@ import {
   runDailyMaintenance,
   type MaintenanceResult,
 } from "@/lib/schedule";
-import { DEFAULT_TEMPLATES, joinBilingualMessage } from "@/lib/templates";
+import { DEFAULT_TEMPLATES, joinBilingualMessage, mergeDefaultTemplates } from "@/lib/templates";
 import { applyOdometer } from "@/lib/activity";
 import { latestChannel, withChannelUsed } from "@/lib/reminder-channels";
 import { makeActivity } from "@/lib/activity-entry";
-import { advanceLoanOneCycle, buildLoan, formatRupees, loanProgressLabel } from "@/lib/loan";
+import {
+  advanceLoanOneCycle,
+  buildLoan,
+  formatRupees,
+  loanProgressLabel,
+  withNextEmiDate,
+} from "@/lib/loan";
 import {
   addMonthsSafe,
   deterministicUuid,
@@ -312,7 +318,7 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
         activity: (activity || []) as ActivityEntry[],
         templates:
           templates && templates.length > 0
-            ? (templates as MessageTemplate[])
+            ? mergeDefaultTemplates(templates as MessageTemplate[], nowIso)
             : DEFAULT_TEMPLATES.map((t) => ({ ...t, updated_at: nowIso })),
         settings: (settingsRows?.[0] as AppSettings) || EMPTY_DB.settings,
       };
@@ -881,7 +887,7 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
 
       notify({
         title: `Service #${service.number} marked ${nextStatus === "paid" ? "paid (₹100)" : "done"}`,
-        description: "Feedback and Google review messages are scheduled.",
+        description: "Thank-you, feedback and Google review messages are scheduled.",
         variant: "success",
       });
     },
@@ -1079,9 +1085,11 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
 
       const tenure = Math.max(1, Math.round(patch.tenure_months ?? target.tenure_months));
       const paid = Math.max(0, Math.min(tenure, Math.round(patch.emis_paid ?? target.emis_paid)));
+      const dateChanged = !!patch.next_emi_date && patch.next_emi_date !== target.next_emi_date;
       const updatedLoan: Loan = {
         ...target,
         ...patch,
+        ...(dateChanged && patch.next_emi_date ? withNextEmiDate(target, patch.next_emi_date) : {}),
         tenure_months: tenure,
         emis_paid: paid,
         emi_amount: Math.max(0, Math.round(patch.emi_amount ?? target.emi_amount)),
@@ -1117,6 +1125,7 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
               tenure_months: finalLoan.tenure_months,
               emis_paid: finalLoan.emis_paid,
               next_emi_date: finalLoan.next_emi_date,
+              emi_day: finalLoan.emi_day ?? null,
               status: finalLoan.status,
             })
             .eq("id", loanId);

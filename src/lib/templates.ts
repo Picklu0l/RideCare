@@ -99,7 +99,36 @@ export const DEFAULT_TEMPLATES: Omit<MessageTemplate, "updated_at">[] = [
     text_bn:
       "নমস্কার {customer_name}, আপনাকে ও আপনার পরিবারকে জানাই উৎসবের আন্তরিক শুভেচ্ছা! নিরাপদে যাত্রা করুন — {business_name}।",
   },
+  {
+    type: "service_completed",
+    label: "Free Service Completed (next service follows)",
+    text_en:
+      "Thank you {customer_name}! Your {service_ordinal} free service for your {model} is complete. Your next free service (#{next_service_number}) is due around {next_due_date} or at {next_km_target} km, whichever comes first. Ride safe — {business_name}.\nIf you enjoyed our service, please rate us on Google: {google_review_link}",
+    text_bn:
+      "ধন্যবাদ {customer_name}! আপনার {model}-এর {service_ordinal_bn} ফ্রি সার্ভিস সম্পন্ন হয়েছে। পরবর্তী ফ্রি সার্ভিস (#{next_service_number}) {next_due_date} নাগাদ অথবা {next_km_target} কিমি পূর্ণ হলে, যেটি আগে হয়। নিরাপদে যাত্রা করুন — {business_name}।\nআমাদের সার্ভিস ভালো লাগলে অনুগ্রহ করে গুগলে রেটিং দিন: {google_review_link}",
+  },
+  {
+    type: "service_completed_final",
+    label: "Free Service Completed (last free service)",
+    text_en:
+      "Thank you {customer_name}! Your {service_ordinal} free service for your {model} is complete. That was your last one, so all your free services are now completed. Thank you for riding with {business_name}; we are always here for your next service.\nIf you enjoyed our service, please rate us on Google: {google_review_link}",
+    text_bn:
+      "ধন্যবাদ {customer_name}! আপনার {model}-এর {service_ordinal_bn} ফ্রি সার্ভিস সম্পন্ন হয়েছে। এটিই ছিল শেষ ফ্রি সার্ভিস, তাই আপনার সব ফ্রি সার্ভিস এখন সম্পূর্ণ। {business_name}-এর সঙ্গে থাকার জন্য ধন্যবাদ; পরবর্তী সার্ভিসের জন্য আমরা সবসময় পাশে আছি।\nআমাদের সার্ভিস ভালো লাগলে অনুগ্রহ করে গুগলে রেটিং দিন: {google_review_link}",
+  },
 ];
+
+/** Adds any built-in template missing from a stored list (older databases), keeping edits. */
+export function mergeDefaultTemplates(
+  stored: MessageTemplate[],
+  nowIso: string
+): MessageTemplate[] {
+  const have = new Set(stored.map((t) => t.type));
+  const missing = DEFAULT_TEMPLATES.filter((t) => !have.has(t.type)).map((t) => ({
+    ...t,
+    updated_at: nowIso,
+  }));
+  return missing.length > 0 ? [...stored, ...missing] : stored;
+}
 
 export type ReminderTone = "indigo" | "amber" | "rose" | "emerald" | "sky" | "violet" | "slate";
 export type ReminderGroup = "delivery" | "service" | "emi" | "feedback" | "wishes";
@@ -120,6 +149,8 @@ export const REMINDER_TYPE_META: Record<
   emi_reminder: { label: "EMI reminder", shortLabel: "EMI", tone: "amber", group: "emi" },
   birthday_wish: { label: "Birthday wish", shortLabel: "Birthday", tone: "violet", group: "wishes" },
   festival_wish: { label: "Festival wish", shortLabel: "Festival", tone: "indigo", group: "wishes" },
+  service_completed: { label: "Service completed", shortLabel: "Completed", tone: "emerald", group: "service" },
+  service_completed_final: { label: "Free services completed", shortLabel: "All done", tone: "emerald", group: "service" },
 };
 
 export function getReminderMeta(type: string): {
@@ -146,7 +177,27 @@ export interface TemplateContext {
   emi_amount?: number;
   emi_no?: number;
   tenure?: number;
+  next_service_number?: number | string;
+  next_km_target?: number | string;
+  next_due_date?: string;
   settings: Pick<AppSettings, "business_name" | "google_review_link" | "booking_link">;
+}
+
+function ordinalEn(n: number): string {
+  if (!Number.isInteger(n) || n < 1) return "";
+  const v = n % 100;
+  if (v >= 11 && v <= 13) return `${n}th`;
+  return `${n}${["th", "st", "nd", "rd"][n % 10 > 3 ? 0 : n % 10]}`;
+}
+
+function ordinalBn(n: number): string {
+  if (!Number.isInteger(n) || n < 1) return "";
+  const digits = String(n)
+    .split("")
+    .map((d) => BN_DIGITS[Number(d)] ?? d)
+    .join("");
+  const special: Record<number, string> = { 1: "ম", 2: "য়", 3: "য়", 4: "র্থ", 5: "ম", 6: "ষ্ঠ" };
+  return `${digits}${special[n] ?? "তম"}`;
 }
 
 function interpolate(template: string, vars: Record<string, string>): string {
@@ -197,13 +248,26 @@ export function renderBilingualMessage(
     emi_amount: formatRupees(ctx.emi_amount ?? 0),
     emi_no: String(ctx.emi_no ?? ""),
     tenure: String(ctx.tenure ?? ""),
+    service_ordinal: ordinalEn(Number(ctx.service_number)),
+    service_ordinal_bn: ordinalBn(Number(ctx.service_number)),
+    next_service_number: String(ctx.next_service_number ?? ""),
+    next_km_target: ctx.next_km_target ? Number(ctx.next_km_target).toLocaleString("en-IN") : "",
+    next_due_date: ctx.next_due_date ? formatDisplayDate(ctx.next_due_date) : "",
     business_name: ctx.settings.business_name || "RideCare Motors",
     google_review_link: hasReview ? ctx.settings.google_review_link.trim() : "",
     booking_link: hasBooking ? ctx.settings.booking_link.trim() : "",
   };
 
-  const en = cleanMissingLinkPhrases(interpolate(found.text_en, vars), hasReview, hasBooking);
-  const bn = cleanMissingLinkPhrases(interpolate(found.text_bn, vars), hasReview, hasBooking);
+  const prepare = (text: string) =>
+    !hasReview && type.startsWith("service_completed")
+      ? text
+          .split("\n")
+          .filter((line) => !line.includes("{google_review_link}"))
+          .join("\n")
+          .trim()
+      : text;
+  const en = cleanMissingLinkPhrases(interpolate(prepare(found.text_en), vars), hasReview, hasBooking);
+  const bn = cleanMissingLinkPhrases(interpolate(prepare(found.text_bn), vars), hasReview, hasBooking);
 
   return bn ? `${en}\n\nবাংলা:\n${bn}` : en;
 }

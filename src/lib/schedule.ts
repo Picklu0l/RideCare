@@ -151,8 +151,13 @@ interface ExpectedReminder {
     emi_amount?: number;
     emi_no?: number;
     tenure?: number;
+    next_service_number?: number;
+    next_km_target?: number;
+    next_due_date?: string;
   };
 }
+
+const SERVICE_COMPLETED_TYPES: ReminderType[] = ["service_completed", "service_completed_final"];
 
 const SERVICE_PENDING_TYPES: ReminderType[] = [
   "service_reminder_7d",
@@ -225,6 +230,25 @@ function computeExpectedReminders(db: RideCareDatabase, today: string): Expected
     } else if (svc.done_date) {
       add("service_feedback", addDays(svc.done_date, 1));
       add("google_review_service", addDays(svc.done_date, 2));
+    }
+    if (svc.status === "done" && svc.done_date) {
+      const upcoming = db.services
+        .filter((s) => s.scooty_id === svc.scooty_id && s.number > svc.number && s.status === "pending")
+        .sort((a, b) => a.number - b.number)[0];
+      out.push({
+        customerId: scooty.customer_id,
+        type: upcoming ? "service_completed" : "service_completed_final",
+        refId: svc.id,
+        dueDate: svc.done_date,
+        ctx: upcoming
+          ? {
+              ...ctx,
+              next_service_number: upcoming.number,
+              next_km_target: upcoming.km_target,
+              next_due_date: upcoming.due_date,
+            }
+          : ctx,
+      });
     }
   }
 
@@ -395,6 +419,9 @@ export function runDailyMaintenance(
         stale = true;
       } else if (r.type === "birthday_wish") {
         stale = !expectedKeys.has(reminderKey(r));
+      } else if (r.ref_id && SERVICE_COMPLETED_TYPES.includes(r.type)) {
+        const svc = serviceById.get(r.ref_id);
+        stale = !!svc && (svc.status !== "done" || svc.done_date !== r.due_date);
       } else if (r.ref_id) {
         const svc = serviceById.get(r.ref_id);
         if (svc) {
@@ -421,6 +448,11 @@ export function runDailyMaintenance(
   }
 
   const existing = new Set(kept.map(reminderKey));
+  const completionSlots = new Set(
+    kept
+      .filter((r) => SERVICE_COMPLETED_TYPES.includes(r.type))
+      .map((r) => `${r.ref_id ?? ""}|${r.due_date}`)
+  );
   const existingActivityIds = new Set(working.activity.map((a) => a.id));
   const dedupedActivity = addedActivity.filter((a) => !existingActivityIds.has(a.id));
 
@@ -435,6 +467,11 @@ export function runDailyMaintenance(
     if (!customer) continue;
     const key = reminderKey({ type: exp.type, ref_id: exp.refId, due_date: exp.dueDate });
     if (existing.has(key)) continue;
+    if (SERVICE_COMPLETED_TYPES.includes(exp.type)) {
+      const slot = `${exp.refId}|${exp.dueDate}`;
+      if (completionSlots.has(slot)) continue;
+      completionSlots.add(slot);
+    }
     existing.add(key);
     addedReminders.push({
       id: generateUuid(),

@@ -317,7 +317,7 @@ export default function CustomerDetailPage() {
 
   const handleAddLoan = async (e: React.FormEvent) => {
     e.preventDefault();
-    const problem = validateLoanForm(loanForm);
+    const problem = validateLoanForm(loanForm, scooty?.delivery_date);
     if (problem) {
       notify({ title: "Check the loan details", description: problem, variant: "error" });
       return;
@@ -961,7 +961,7 @@ export default function CustomerDetailPage() {
           <DialogHeader>
             <DialogTitle>Service {serviceModal?.number} visit</DialogTitle>
             <DialogDescription>
-              Feedback and Google review messages are scheduled automatically.
+              A thank-you, feedback and Google review messages are scheduled automatically.
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={handleCompleteService} className="space-y-4">
@@ -1000,7 +1000,13 @@ export default function CustomerDetailPage() {
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={handleAddLoan} className="space-y-4">
-            <LoanFields idPrefix="l" value={loanForm} onChange={setLoanForm} showStartDate />
+            <LoanFields
+              idPrefix="l"
+              value={loanForm}
+              onChange={setLoanForm}
+              showStartDate
+              anchorDate={scooty?.delivery_date}
+            />
             <div className="flex justify-end gap-2.5">
               <Button type="button" variant="ghost" onClick={() => setLoanModalOpen(false)}>
                 Cancel
@@ -1083,6 +1089,9 @@ export default function CustomerDetailPage() {
                   onChange={(e) => setEditLoanNextDate(e.target.value)}
                   required
                 />
+                <p className="mt-1.5 text-[11.5px] text-muted">
+                  Later EMIs roll forward from this date, on the same day each month.
+                </p>
               </div>
             </div>
             <div className="flex justify-end gap-2.5">

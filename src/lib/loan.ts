@@ -15,6 +15,52 @@ function emiDayFor(company: string): number | null {
   return FINANCE_COMPANIES.find((c) => c.name === company)?.emiDay ?? null;
 }
 
+export function isValidIsoDate(value: string | undefined | null): value is string {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  return toISODate(parseISODate(value)) === value;
+}
+
+/** The day of month the owner picked, e.g. 31 for "2026-01-31". */
+export function emiDayFromDate(dateStr: string): number {
+  return Number(dateStr.slice(8, 10));
+}
+
+/**
+ * The day of month every EMI falls on: the day the owner chose when creating or editing the
+ * loan, else the finance company's fixed day, else the day of the next EMI date.
+ */
+export function effectiveEmiDay(
+  loan: Pick<Loan, "company" | "next_emi_date"> & { emi_day?: number | null }
+): number {
+  const own = loan.emi_day;
+  if (typeof own === "number" && Number.isInteger(own) && own >= 1 && own <= 31) return own;
+  return emiDayFor(loan.company) ?? emiDayFromDate(loan.next_emi_date);
+}
+
+/** The company-rule first EMI: Bajaj on the 1st, Akasa on the 5th, strictly after `anchorDate`. */
+export function defaultFirstEmiDate(company: string, anchorDate: string): string {
+  return firstEmiDateAfter(anchorDate, emiDayFor(company) ?? 1);
+}
+
+/** Every EMI date from `firstDate`, one per month on the same day (clamped in short months). */
+export function emiScheduleFrom(firstDate: string, tenureMonths: number, emiDay = emiDayFromDate(firstDate)): string[] {
+  const dates: string[] = [];
+  let current = firstDate;
+  for (let i = 0; i < Math.max(1, tenureMonths); i += 1) {
+    dates.push(current);
+    current = nextMonthEmiDate(current, emiDay);
+  }
+  return dates;
+}
+
+/** Sets a new next EMI date; every later date rolls monthly from its day. */
+export function withNextEmiDate<T extends Pick<Loan, "next_emi_date"> & { emi_day?: number | null }>(
+  loan: T,
+  nextEmiDate: string
+): T {
+  return { ...loan, next_emi_date: nextEmiDate, emi_day: emiDayFromDate(nextEmiDate) };
+}
+
 function emiDateInMonth(year: number, monthIndex: number, emiDay: number): string {
   const lastDay = new Date(Date.UTC(year, monthIndex + 1, 0)).getUTCDate();
   return toISODate(new Date(Date.UTC(year, monthIndex, Math.min(emiDay, lastDay))));
@@ -64,15 +110,17 @@ export function advanceLoanOneCycle(loan: Loan): Loan {
   if (emisPaid >= loan.tenure_months) {
     return { ...loan, emis_paid: emisPaid, status: "closed" };
   }
-  const emiDay = emiDayFor(loan.company) ?? Number(loan.next_emi_date.slice(8, 10));
   return {
     ...loan,
     emis_paid: emisPaid,
-    next_emi_date: nextMonthEmiDate(loan.next_emi_date, emiDay),
+    next_emi_date: nextMonthEmiDate(loan.next_emi_date, effectiveEmiDay(loan)),
   };
 }
 
-/** The loan starts on `start_date || deliveryDate`; the first EMI is the company's next fixed date. */
+/**
+ * The loan starts on `start_date || deliveryDate`. The first EMI is `first_emi_date` when the
+ * owner picked one (it must fall after the start date), else the company's next fixed date.
+ */
 export function buildLoan(
   base: { id: string; customer_id: string; scooty_id: string; created_at: string },
   input: NewLoanInput,
@@ -80,13 +128,18 @@ export function buildLoan(
 ): Loan {
   const company = emiDayFor(input.company) ? input.company : LOAN_COMPANIES[0];
   const anchorDate = input.start_date || deliveryDate;
+  const picked = isValidIsoDate(input.first_emi_date) && input.first_emi_date > anchorDate;
+  const firstEmi = picked
+    ? (input.first_emi_date as string)
+    : defaultFirstEmiDate(company, anchorDate);
   return {
     ...base,
     company,
     emi_amount: Math.max(0, Math.round(input.emi_amount)),
     tenure_months: Math.max(1, Math.round(input.tenure_months)),
     emis_paid: 0,
-    next_emi_date: firstEmiDateAfter(anchorDate, emiDayFor(company) ?? 1),
+    next_emi_date: firstEmi,
+    emi_day: picked ? emiDayFromDate(firstEmi) : emiDayFor(company) ?? emiDayFromDate(firstEmi),
     status: "active",
   };
 }
@@ -101,6 +154,10 @@ export function normalizeLoan(raw: Partial<Loan> & { id: string }): Loan {
     tenure_months: Number(raw.tenure_months) || DEFAULT_TENURE_MONTHS,
     emis_paid: Number(raw.emis_paid) || 0,
     next_emi_date: raw.next_emi_date || dateInIndia(raw.created_at || new Date().toISOString()),
+    emi_day:
+      typeof raw.emi_day === "number" && raw.emi_day >= 1 && raw.emi_day <= 31
+        ? Math.round(raw.emi_day)
+        : null,
     status: raw.status === "closed" ? "closed" : "active",
     created_at: raw.created_at || new Date().toISOString(),
   };

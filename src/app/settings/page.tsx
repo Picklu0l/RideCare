@@ -318,7 +318,7 @@ export default function SettingsPage() {
         <p className="mb-5 rounded-xl bg-surface-2 px-4 py-3 text-[12px] leading-relaxed text-muted ring-1 ring-inset ring-line">
           Placeholders:{" "}
           <code className="font-mono text-[11.5px] text-ink-2">
-            {"{customer_name} {model} {service_number} {km_target} {due_date} {grace_end_date} {emi_date} {company} {emi_amount} {emi_no} {tenure} {booking_link} {google_review_link} {business_name}"}
+            {"{customer_name} {model} {service_number} {km_target} {due_date} {grace_end_date} {emi_date} {company} {emi_amount} {emi_no} {tenure} {service_ordinal} {service_ordinal_bn} {next_service_number} {next_km_target} {next_due_date} {booking_link} {google_review_link} {business_name}"}
           </code>
         </p>
         <div className="divide-y divide-line">

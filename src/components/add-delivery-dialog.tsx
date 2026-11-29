@@ -67,7 +67,7 @@ function AddDeliveryForm({ onClose }: { onClose: () => void }) {
       return;
     }
     if (hasLoan) {
-      const problem = validateLoanForm(loanForm);
+      const problem = validateLoanForm(loanForm, deliveryDate);
       if (problem) {
         notify({ title: "Check the loan details", description: problem, variant: "error" });
         return;
@@ -236,7 +236,12 @@ function AddDeliveryForm({ onClose }: { onClose: () => void }) {
             </span>
           </span>
         </label>
-        {hasLoan && <LoanFields idPrefix="ad-loan" value={loanForm} onChange={setLoanForm} />}
+        {hasLoan && <LoanFields
+            idPrefix="ad-loan"
+            value={loanForm}
+            onChange={setLoanForm}
+            anchorDate={deliveryDate}
+          />}
       </section>
 
       <div className="flex items-start gap-3 rounded-xl bg-accent-soft px-4 py-3 text-[13px] leading-relaxed text-accent-ink">

@@ -15,7 +15,9 @@ export type ReminderType =
   | "booking_link"
   | "emi_reminder"
   | "birthday_wish"
-  | "festival_wish";
+  | "festival_wish"
+  | "service_completed"
+  | "service_completed_final";
 
 export interface Customer {
   id: string;
@@ -61,6 +63,8 @@ export interface Loan {
   tenure_months: number;
   emis_paid: number;
   next_emi_date: string; // YYYY-MM-DD
+  // Day of month every later EMI falls on (clamped in short months). Null: the company rule.
+  emi_day?: number | null;
   status: LoanStatus;
   created_at: string;
 }
@@ -149,4 +153,6 @@ export interface NewLoanInput {
   emi_amount: number;
   tenure_months: number;
   start_date?: string;
+  // Owner-picked first EMI date. Omitted: the company rule (Bajaj 1st, Akasa 5th).
+  first_emi_date?: string;
 }
