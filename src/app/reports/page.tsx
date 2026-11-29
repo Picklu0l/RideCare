@@ -157,8 +157,11 @@ export default function ReportsPage() {
 
   if (loading) {
     return (
-      <div className="space-y-6">
-        <Skeleton className="h-12 w-56" />
+      <div className="space-y-6 sm:space-y-8">
+        <PageHeader
+          title="Reports"
+          subtitle="Deliveries, services, fees and EMI portfolio."
+        />
         <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
           {[0, 1, 2, 3].map((i) => (
             <Skeleton key={i} className="h-32" />

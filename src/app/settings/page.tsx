@@ -245,8 +245,11 @@ export default function SettingsPage() {
 
   if (loading) {
     return (
-      <div className="space-y-6">
-        <Skeleton className="h-12 w-56" />
+      <div className="space-y-6 sm:space-y-7">
+        <PageHeader
+          title="Settings"
+          subtitle="Showroom details, data export, links used inside messages, and the English + বাংলা templates."
+        />
         <Skeleton className="h-64 w-full" />
         <Skeleton className="h-40 w-full" />
       </div>

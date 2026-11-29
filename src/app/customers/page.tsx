@@ -129,8 +129,8 @@ export default function CustomersPage() {
 
   if (loading) {
     return (
-      <div className="space-y-6">
-        <Skeleton className="h-12 w-56" />
+      <div className="space-y-6 sm:space-y-7">
+        <PageHeader title="Customers" subtitle="Loading customers…" />
         <Skeleton className="h-12 w-full" />
         {[0, 1, 2, 3].map((i) => (
           <Skeleton key={i} className="h-20 w-full" />

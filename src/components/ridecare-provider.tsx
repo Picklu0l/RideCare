@@ -5,6 +5,7 @@ import React, {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
@@ -220,6 +221,8 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
 
   const [today, setToday] = useState(() => todayISO());
   const lastCheckRef = useRef<string>("");
+  const lastAutoCheckAtRef = useRef<number>(0);
+  const lastFetchAtRef = useRef<number>(0);
   const fetchSeqRef = useRef(0);
 
   const dismissToast = useCallback((id: string) => {
@@ -347,6 +350,7 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
       };
       setDb(loaded);
       setUsingCachedData(false);
+      lastFetchAtRef.current = Date.now();
       setLastSyncedAt(await writeOfflineCache(loaded));
     } catch (err) {
       console.error("RideCare sync error:", err);
@@ -359,6 +363,7 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
         }
       }
     } finally {
+      lastFetchAtRef.current = Date.now();
       setLoading(false);
     }
   }, [supabaseMode]);
@@ -438,6 +443,7 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
   const runAutoCheck = useCallback(async (): Promise<boolean> => {
     const date = todayISO();
     lastCheckRef.current = date;
+    lastAutoCheckAtRef.current = Date.now();
     setToday(date);
     if (typeof navigator !== "undefined" && !navigator.onLine) return false;
     try {
@@ -459,11 +465,26 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  // Data first, maintenance in parallel: refetch only if maintenance actually changed something.
+  // Load data first for immediate first paint, then run throttled maintenance when idle.
   const loadAndMaintain = useCallback(async () => {
-    const maintenance = runAutoCheck();
     await fetchDatabase();
-    if (await maintenance) await fetchDatabase();
+    const now = Date.now();
+    const date = todayISO();
+    const needsAutoCheck =
+      lastCheckRef.current !== date || now - lastAutoCheckAtRef.current > 30 * 60 * 1000;
+    if (!needsAutoCheck) return;
+
+    const scheduleIdle =
+      typeof window !== "undefined" && "requestIdleCallback" in window
+        ? (cb: () => void) =>
+            (window as unknown as { requestIdleCallback: (fn: () => void, opts?: { timeout: number }) => number }).requestIdleCallback(cb, { timeout: 1500 })
+        : (cb: () => void) => window.setTimeout(cb, 700);
+
+    scheduleIdle(() => {
+      void runAutoCheck().then((changed) => {
+        if (changed) void fetchDatabase();
+      });
+    });
   }, [fetchDatabase, runAutoCheck]);
 
   // Online listener + initial load + focus refetch + debounced realtime sync
@@ -490,6 +511,7 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
         await loadAndMaintain();
         return;
       }
+      if (Date.now() - lastFetchAtRef.current < 15_000) return;
       await fetchDatabase();
     };
     const onFocus = () => {
@@ -1745,45 +1767,85 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
     return updated.length;
   }, [notify, persistLocalDb, runSupabaseWrite, supabaseMode]);
 
-  const value: RideCareContextValue = {
-    db,
-    loading,
-    mode,
-    today,
-    isOffline,
-    usingCachedData,
-    lastSyncedAt,
-    toasts,
-    dismissToast,
-    notify,
-    addDelivery,
-    runAutoCheck,
-    loadCustomerActivity,
-    loadAllActivity,
-    updateCustomer,
-    updateScooty,
-    deleteCustomer,
-    updateScootyKm,
-    completeService,
-    undoService,
-    addLoan,
-    updateLoan,
-    advanceLoanEmi,
-    closeLoan,
-    updateReminderText,
-    markReminderStatus,
-    markRemindersStatus,
-    markRemindersOpened,
-    sendReminderEmail,
-    sendCombinedReminderEmail,
-    scheduleFestivalWish,
-    updateSettings,
-    updateTemplate,
-    refreshPendingMessages,
-    addDeliveryOpen,
-    setAddDeliveryOpen,
-    openAddDelivery,
-  };
+  const value: RideCareContextValue = useMemo(
+    () => ({
+      db,
+      loading,
+      mode,
+      today,
+      isOffline,
+      usingCachedData,
+      lastSyncedAt,
+      toasts,
+      dismissToast,
+      notify,
+      addDelivery,
+      runAutoCheck,
+      loadCustomerActivity,
+      loadAllActivity,
+      updateCustomer,
+      updateScooty,
+      deleteCustomer,
+      updateScootyKm,
+      completeService,
+      undoService,
+      addLoan,
+      updateLoan,
+      advanceLoanEmi,
+      closeLoan,
+      updateReminderText,
+      markReminderStatus,
+      markRemindersStatus,
+      markRemindersOpened,
+      sendReminderEmail,
+      sendCombinedReminderEmail,
+      scheduleFestivalWish,
+      updateSettings,
+      updateTemplate,
+      refreshPendingMessages,
+      addDeliveryOpen,
+      setAddDeliveryOpen,
+      openAddDelivery,
+    }),
+    [
+      db,
+      loading,
+      mode,
+      today,
+      isOffline,
+      usingCachedData,
+      lastSyncedAt,
+      toasts,
+      dismissToast,
+      notify,
+      addDelivery,
+      runAutoCheck,
+      loadCustomerActivity,
+      loadAllActivity,
+      updateCustomer,
+      updateScooty,
+      deleteCustomer,
+      updateScootyKm,
+      completeService,
+      undoService,
+      addLoan,
+      updateLoan,
+      advanceLoanEmi,
+      closeLoan,
+      updateReminderText,
+      markReminderStatus,
+      markRemindersStatus,
+      markRemindersOpened,
+      sendReminderEmail,
+      sendCombinedReminderEmail,
+      scheduleFestivalWish,
+      updateSettings,
+      updateTemplate,
+      refreshPendingMessages,
+      addDeliveryOpen,
+      openAddDelivery,
+    ]
+  );
 
   return <RideCareContext.Provider value={value}>{children}</RideCareContext.Provider>;
 }

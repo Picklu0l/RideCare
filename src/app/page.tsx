@@ -190,7 +190,11 @@ export default function DashboardPage() {
   if (loading) {
     return (
       <div className="space-y-6 sm:space-y-8">
-        <Skeleton className="h-[84px] w-72 sm:h-[90px]" />
+        <PageHeader
+          eyebrow={formatLongDay(today)}
+          title="Hello"
+          subtitle="Everything due today, worked out automatically."
+        />
         <Skeleton className="h-[295px] w-full rounded-3xl sm:h-[239px] lg:h-[202px]" />
         <div className="grid h-[336px] grid-cols-2 gap-3.5 sm:h-[316px] sm:gap-4 lg:h-[169px] lg:grid-cols-4 xl:h-[150px]">
           {[0, 1, 2, 3].map((i) => (
@@ -241,7 +245,7 @@ export default function DashboardPage() {
         </div>
       )}
 
-      <section className="rise-in relative overflow-hidden rounded-3xl bg-side p-6 text-white shadow-lift sm:p-8">
+      <section className="relative overflow-hidden rounded-3xl bg-side p-6 text-white shadow-lift sm:p-8">
         <div className="pointer-events-none absolute -right-16 -top-20 h-64 w-64 rounded-full bg-brand/60 blur-3xl" />
         <div className="pointer-events-none absolute -bottom-24 left-1/3 h-56 w-56 rounded-full bg-accent/20 blur-3xl" />
         <div className="relative flex flex-col gap-6 sm:flex-row sm:items-end sm:justify-between">

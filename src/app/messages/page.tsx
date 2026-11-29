@@ -68,7 +68,7 @@ const GROUP_FILTERS: Array<{ key: GroupFilter; label: string }> = [
 
 const ACTION_BASE =
   "inline-flex h-10 items-center justify-center gap-1.5 rounded-xl px-4 text-[13px] font-semibold transition-colors pointer-coarse:h-11";
-const WHATSAPP_CLASS = cn(ACTION_BASE, "bg-emerald-600 text-white shadow-soft hover:bg-emerald-700");
+const WHATSAPP_CLASS = cn(ACTION_BASE, "bg-emerald-700 text-white shadow-soft hover:bg-emerald-800");
 const SMS_CLASS = cn(ACTION_BASE, "border border-line-strong bg-surface text-ink hover:bg-surface-2");
 
 function dayHeading(date: string, today: string): { title: string; sub: string; tone: string } {
@@ -502,8 +502,11 @@ function MessagesContent() {
 
   if (loading) {
     return (
-      <div className="space-y-6">
-        <Skeleton className="h-12 w-64" />
+      <div className="space-y-6 sm:space-y-7">
+        <PageHeader
+          title="Messages"
+          subtitle="Every reminder on its own date, grouped by customer, in English and বাংলা. Using WhatsApp, SMS or email only adds a badge. A reminder leaves To send when you tap Mark sent or Skip."
+        />
         <Skeleton className="h-11 w-full max-w-md" />
         <Skeleton className="h-60 w-full" />
         <Skeleton className="h-60 w-full" />
@@ -738,7 +741,7 @@ function MessagesContent() {
                     const pendingIds = pending.map((r) => r.id);
 
                     return (
-                      <Card key={clusterKey} className="rise-in overflow-hidden">
+                      <Card key={clusterKey} className="overflow-hidden">
                         <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2 border-b border-line bg-surface-2/60 px-4 py-3.5 sm:px-5">
                           <Link
                             href={`/customers/${cluster.customerId}`}
@@ -934,6 +937,7 @@ function MessagesContent() {
       )}
 
       {/* Guided Morning WhatsApp Stepper */}
+      {stepperOpen && (
       <Dialog open={stepperOpen} onOpenChange={setStepperOpen}>
         <DialogContent className="max-w-xl">
           <DialogHeader>
@@ -1208,8 +1212,10 @@ function MessagesContent() {
           )}
         </DialogContent>
       </Dialog>
+      )}
 
       {/* Festival Wish Scheduler Dialog */}
+      {festivalOpen && (
       <Dialog open={festivalOpen} onOpenChange={setFestivalOpen}>
         <DialogContent className="max-w-xl">
           <DialogHeader>
@@ -1319,6 +1325,7 @@ function MessagesContent() {
           </form>
         </DialogContent>
       </Dialog>
+      )}
     </div>
   );
 }
@@ -1327,8 +1334,11 @@ export default function MessagesPage() {
   return (
     <Suspense
       fallback={
-        <div className="space-y-4">
-          <Skeleton className="h-12 w-64" />
+        <div className="space-y-6 sm:space-y-7">
+          <PageHeader
+            title="Messages"
+            subtitle="Every reminder on its own date, grouped by customer, in English and বাংলা. Using WhatsApp, SMS or email only adds a badge. A reminder leaves To send when you tap Mark sent or Skip."
+          />
           <Skeleton className="h-60 w-full" />
         </div>
       }
