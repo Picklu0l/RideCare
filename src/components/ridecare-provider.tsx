@@ -21,6 +21,7 @@ import {
   computeServiceState,
   generateScootyServices,
   getGraceEndDate,
+  refreshPendingReminderMessages,
   runDailyMaintenance,
   type MaintenanceResult,
 } from "@/lib/schedule";
@@ -169,6 +170,7 @@ interface RideCareContextValue {
     >
   ) => Promise<void>;
   updateTemplate: (type: ReminderType, textEn: string, textBn: string) => Promise<void>;
+  refreshPendingMessages: () => Promise<number>;
   addDeliveryOpen: boolean;
   setAddDeliveryOpen: (open: boolean) => void;
   openAddDelivery: () => void;
@@ -1635,7 +1637,6 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
           | "google_review_link"
           | "booking_link"
           | "daily_email_fallback"
-        | "daily_email_fallback"
         >
       >
     ) => {
@@ -1704,6 +1705,46 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
     [notify, persistLocalDb, runSupabaseWrite, supabaseMode]
   );
 
+  const refreshPendingMessages = useCallback(async () => {
+    const current = dbRef.current;
+    const { reminders, updated } = refreshPendingReminderMessages(current, todayISO());
+    if (updated.length === 0) {
+      notify({
+        title: "Pending messages are already up to date",
+        description: "No pending reminders needed re-rendering.",
+      });
+      return 0;
+    }
+
+    const nextDb: RideCareDatabase = { ...current, reminders };
+    if (!supabaseMode) {
+      await persistLocalDb(nextDb);
+    } else {
+      await runSupabaseWrite(nextDb, async () => {
+        const supabase = createSupabaseBrowserClient();
+        const BATCH = 20;
+        for (let i = 0; i < updated.length; i += BATCH) {
+          await Promise.all(
+            updated.slice(i, i + BATCH).map(async (item) => {
+              const { error } = await supabase
+                .from("reminders")
+                .update({ message_text: item.message_text })
+                .eq("id", item.id);
+              if (error) throw error;
+            })
+          );
+        }
+      });
+    }
+
+    notify({
+      title: `Refreshed ${updated.length} pending message${updated.length === 1 ? "" : "s"}`,
+      description: "Pending reminders now use your latest templates and links.",
+      variant: "success",
+    });
+    return updated.length;
+  }, [notify, persistLocalDb, runSupabaseWrite, supabaseMode]);
+
   const value: RideCareContextValue = {
     db,
     loading,
@@ -1738,6 +1779,7 @@ export function RideCareProvider({ children }: { children: React.ReactNode }) {
     scheduleFestivalWish,
     updateSettings,
     updateTemplate,
+    refreshPendingMessages,
     addDeliveryOpen,
     setAddDeliveryOpen,
     openAddDelivery,

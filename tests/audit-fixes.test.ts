@@ -6,7 +6,8 @@ import { fetchAllPages } from "@/lib/supabase/paginate";
 import { runDailyCheckin } from "@/lib/daily-checkin";
 import { isExpiredPushError } from "@/lib/push";
 import { applyLoanEdits } from "@/lib/loan";
-import { renderBilingualMessage } from "@/lib/templates";
+import { DEFAULT_TEMPLATES, renderBilingualMessage } from "@/lib/templates";
+import { refreshPendingReminderMessages } from "@/lib/schedule";
 import type { PushStore, StoredPushSubscription } from "@/lib/push-store";
 
 test("H1: seeded placeholder sender_email is ignored and falls back to GMAIL_USER", () => {
@@ -160,4 +161,94 @@ test("L2 & L6: normalizeIndianPhone handles 910... and single-line templates str
   );
   assert.equal(rendered.includes("{google_review_link}"), false);
   assert.equal(rendered.includes("on Google!"), true);
+});
+
+test("Refresh pending messages re-renders pending reminders without touching sent, skipped, or festival wishes", () => {
+  const settings = {
+    id: "default",
+    owner_name: "Owner",
+    business_name: "Biswajit Power Hub",
+    sender_email: "",
+    google_review_link: "https://g.page/r/biswajit/review",
+    booking_link: "",
+    updated_at: "2026-11-29T00:00:00Z",
+  };
+  const templates = DEFAULT_TEMPLATES.map((t) => ({
+    ...t,
+    updated_at: "2026-11-29T00:00:00Z",
+  }));
+  const pendingDue = {
+    id: "rem-pending",
+    customer_id: "c1",
+    type: "delivery_thanks" as const,
+    ref_id: "s1",
+    due_date: "2026-11-29",
+    status: "pending" as const,
+    channel: null,
+    sent_at: null,
+    channel_log: {},
+    message_text: "OLD MESSAGE",
+    created_at: "2026-11-29T00:00:00Z",
+  };
+  const sentDue = {
+    ...pendingDue,
+    id: "rem-sent",
+    type: "google_review_delivery" as const,
+    due_date: "2026-12-02",
+    status: "sent" as const,
+    message_text: "SENT DO NOT CHANGE",
+  };
+  const skippedDue = {
+    ...pendingDue,
+    id: "rem-skipped",
+    status: "skipped" as const,
+    message_text: "SKIPPED DO NOT CHANGE",
+  };
+  const festivalDue = {
+    ...pendingDue,
+    id: "rem-fest",
+    type: "festival_wish" as const,
+    ref_id: "fest-1",
+    message_text: "CUSTOM FESTIVAL WISH",
+  };
+
+  const res = refreshPendingReminderMessages(
+    {
+      customers: [
+        {
+          id: "c1",
+          name: "Ananya",
+          phone: "9830012345",
+          email: null,
+          address: null,
+          notes: "",
+          created_at: "2026-11-29T00:00:00Z",
+        },
+      ],
+      scooties: [
+        {
+          id: "s1",
+          customer_id: "c1",
+          model: "Honda Activa 6G",
+          delivery_date: "2026-11-29",
+          last_km: 0,
+          created_at: "2026-11-29T00:00:00Z",
+        },
+      ],
+      services: [],
+      loans: [],
+      reminders: [pendingDue, sentDue, skippedDue, festivalDue],
+      activity: [],
+      templates,
+      settings,
+    },
+    "2026-11-29"
+  );
+
+  assert.equal(res.updated.length, 1);
+  assert.equal(res.updated[0].id, "rem-pending");
+  assert.equal(res.reminders.find((r) => r.id === "rem-pending")?.message_text.includes("Biswajit Power Hub"), true);
+  assert.equal(res.reminders.find((r) => r.id === "rem-sent")?.message_text, "SENT DO NOT CHANGE");
+  assert.equal(res.reminders.find((r) => r.id === "rem-skipped")?.message_text, "SKIPPED DO NOT CHANGE");
+  assert.equal(res.reminders.find((r) => r.id === "rem-fest")?.message_text, "CUSTOM FESTIVAL WISH");
 });

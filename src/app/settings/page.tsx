@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { AlertTriangle, Bell, CheckCircle2, Download, FileJson, FileSpreadsheet, Globe, Save, Smartphone } from "lucide-react";
+import { AlertTriangle, Bell, CheckCircle2, Download, FileJson, FileSpreadsheet, Globe, RefreshCw, Save, Smartphone } from "lucide-react";
 import { useRideCare } from "@/components/ridecare-provider";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -226,13 +226,22 @@ function ShowroomSettingsForm({
 }
 
 export default function SettingsPage() {
-  const { db, loading, today, notify, updateSettings, updateTemplate, loadAllActivity } =
-    useRideCare();
+  const {
+    db,
+    loading,
+    today,
+    notify,
+    updateSettings,
+    updateTemplate,
+    refreshPendingMessages,
+    loadAllActivity,
+  } = useRideCare();
 
   const [editingTemplate, setEditingTemplate] = useState<ReminderType | null>(null);
   const [tplEn, setTplEn] = useState("");
   const [tplBn, setTplBn] = useState("");
   const [exportingJson, setExportingJson] = useState(false);
+  const [refreshingMessages, setRefreshingMessages] = useState(false);
 
   if (loading) {
     return (
@@ -402,12 +411,32 @@ export default function SettingsPage() {
         title="Message templates"
         description="Each message is written in English first and বাংলা second."
       >
-        <p className="mb-5 rounded-xl bg-surface-2 px-4 py-3 text-[12px] leading-relaxed text-muted ring-1 ring-inset ring-line">
-          Placeholders:{" "}
-          <code className="font-mono text-[11.5px] text-ink-2">
-            {"{customer_name} {model} {service_number} {km_target} {due_date} {grace_end_date} {emi_date} {company} {emi_amount} {emi_no} {tenure} {service_ordinal} {service_ordinal_bn} {next_service_number} {next_km_target} {next_due_date} {booking_link} {google_review_link} {business_name}"}
-          </code>
-        </p>
+        <div className="mb-5 flex flex-col gap-3 rounded-xl bg-surface-2 px-4 py-3 text-[12px] leading-relaxed text-muted ring-1 ring-inset ring-line sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            Placeholders:{" "}
+            <code className="font-mono text-[11.5px] text-ink-2">
+              {"{customer_name} {model} {service_number} {km_target} {due_date} {grace_end_date} {emi_date} {company} {emi_amount} {emi_no} {tenure} {service_ordinal} {service_ordinal_bn} {next_service_number} {next_km_target} {next_due_date} {booking_link} {google_review_link} {business_name}"}
+            </code>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="shrink-0"
+            disabled={refreshingMessages}
+            onClick={async () => {
+              setRefreshingMessages(true);
+              try {
+                await refreshPendingMessages();
+              } finally {
+                setRefreshingMessages(false);
+              }
+            }}
+          >
+            <RefreshCw className={`h-4 w-4 ${refreshingMessages ? "animate-spin" : ""}`} />
+            {refreshingMessages ? "Refreshing…" : "Refresh pending messages"}
+          </Button>
+        </div>
         <div className="divide-y divide-line">
           {db.templates.map((tpl) => {
             const isEditing = editingTemplate === tpl.type;

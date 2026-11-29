@@ -518,3 +518,43 @@ export function runDailyMaintenance(
 function emiReminderDate(emiDate: string): string {
   return addDays(emiDate, -EMI_REMINDER_DAYS_BEFORE);
 }
+
+/**
+ * Re-renders `status === "pending"` template-based reminders from current `templates` and `settings`.
+ * Never touches `sent` or `skipped` reminders, and never overwrites `festival_wish` messages.
+ */
+export function refreshPendingReminderMessages(
+  db: RideCareDatabase,
+  today: string
+): {
+  reminders: Reminder[];
+  updated: Array<{ id: string; message_text: string }>;
+} {
+  const customers = new Map(db.customers.map((c) => [c.id, c]));
+  const expectedByKey = new Map<string, ExpectedReminder>();
+  for (const exp of computeExpectedReminders(db, today)) {
+    expectedByKey.set(
+      reminderKey({ type: exp.type, ref_id: exp.refId, due_date: exp.dueDate }),
+      exp
+    );
+  }
+
+  const updated: Array<{ id: string; message_text: string }> = [];
+  const reminders = db.reminders.map((r) => {
+    if (r.status !== "pending" || r.type === "festival_wish") return r;
+    const exp = expectedByKey.get(reminderKey(r));
+    if (!exp) return r;
+    const customer = customers.get(r.customer_id);
+    if (!customer) return r;
+    const nextText = renderBilingualMessage(db.templates, exp.type, {
+      customer_name: customer.name,
+      settings: db.settings,
+      ...exp.ctx,
+    });
+    if (!nextText || nextText === r.message_text) return r;
+    updated.push({ id: r.id, message_text: nextText });
+    return { ...r, message_text: nextText };
+  });
+
+  return { reminders, updated };
+}
